@@ -1,0 +1,19 @@
+{
+  "name": "summit-ledger",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-05-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "summit-ledger",
+      "database_id": "0e799073-302b-43de-9e9f-230d3a2e2f5a"
+    }
+  ]
+}

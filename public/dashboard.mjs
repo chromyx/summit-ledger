@@ -25,7 +25,7 @@ const art=`<svg viewBox="0 0 680 285" preserveAspectRatio="xMaxYMax slice" aria-
 <path fill="url(#shade)" d="M0 0H680V285H0Z"/></svg>`
 async function request(entry){
  const r=await fetch('/api',{headers:{'X-Summit':'1','Content-Type':'application/json'},method:entry?'POST':'GET',body:entry?JSON.stringify({version:rows.length,entry}):undefined})
- if(r.status===401)throw Error('Sign in to continue.')
+ if(r.status===401){location.reload();throw Error('Unlock Summit again.')}
  const data=await r.json()
  if(!r.ok)throw Error(data)
  rows=data
@@ -45,7 +45,7 @@ function render(){
  app.innerHTML='<header><strong class="logo">'+logo+' Summit</strong><nav>'+tabs.map(t=>btn(t,t,tab===t?'active':'')).join('')+'</nav>'+btn(rows.length?'＋ Add entry':'Set balances',rows.length?'add':'open','primary')+'</header><div class="row"><h1>'+({Overview:'Your money',Budget:'Monthly budget',Travel:'Travel fund',Austria:'Move to Austria',History:'Activity log'}[tab])+'</h1>'+(tab==='Austria'?'<select aria-label="Departure" id="end">'+options(['2028-03','2028-09'],end)+'</select>':'<input aria-label="Budget month" type="month" id="month" min="2026-12" value="'+month+'">')+'</div>'+
  (!rows.length?'<div class="muted row"><span>'+(draft?'Provisional balances · Confirm after Monday’s count.':'Start with what you have today.')+'</span>'+btn('Review balances','open')+'</div>':'')+
  (tab==='Overview'?overview():tab==='Budget'?budget():tab==='Travel'?travel():tab==='Austria'?plan():history())+
- '<footer class="row"><small>'+(location.hostname==='127.0.0.1'?'Local preview · This PC only':'Private ledger')+' · 1 EUR = '+b.rate.toFixed(2)+' ALL · '+(quote?'Iliria 98 via kursikembimit.al · '+quote.date:'Fallback · live quote unavailable')+'</small>'+btn('Update fallback','rate')+'</footer>'
+ '<footer class="row"><small>'+(location.hostname==='127.0.0.1'?'Local preview · This PC only':'Private ledger')+' · 1 EUR = '+b.rate.toFixed(2)+' ALL · '+(quote?'Iliria 98 via kursikembimit.al · '+quote.date:'Fallback · live quote unavailable')+'</small>'+btn('Update fallback','rate')+(location.hostname==='127.0.0.1'?'':'<form method=post action=/logout><button>Lock</button></form>')+'</footer>'
  if(tab==='Travel'){
  const calc=()=>{const cost=Math.ceil(Math.max(0,+$('#price').value)*Math.max(1,+$('#times').value)*b.rate)
  const spare=78000-cost
@@ -183,3 +183,4 @@ async function updateQuote(){
  if(b&&!modal.open)render()
 }
 updateQuote();setInterval(updateQuote,1800000)
+

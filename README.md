@@ -1,7 +1,7 @@
 # Summit Ledger
 
-Run node test.mjs and node local.mjs with Node 24 or newer. Open http://127.0.0.1:4192/ for the local SQLite preview. A local preview.json can optionally provide an unconfirmed opening entry. Do not commit personal data or exports.
+Private single-user Cloudflare Worker with D1. The production Worker gates all assets and API endpoints. Set LEDGER_PASSWORD to a unique random secret (at least 20 characters) using Wrangler secrets. Optional OPENING holds the provisional opening entry as JSON. Never commit either secret, the local ledger or personal exports.
 
-Use the private hosted link for real records. The local preview has a separate database. The hosted adapter under hosted/ runs as a Vinext page and API route with a D1 binding named DB and authenticated owner identity. Only the private site should be used for deployment.
+Run node test.mjs and node worker.test.mjs. Run node local.mjs for an independent loopback-only SQLite preview. Deploy the verified GitHub main commit with Wrangler using wrangler.jsonc after applying schema.sql to the assigned D1 database.
 
-Record received pay once. Allocate from cash to Austria or travel. Additional income categories go directly to Austria. Reverse errors in History before closing the month. Export the ledger from History for a personal backup.
+Record pay only when received. Allocate from cash into Austria or travel. Bonuses can go directly to either fund. Use History for corrections or backup. Use Lock to clear the current device cookie. A password change invalidates existing sessions on all devices. The prior hosted app uses a separate database.

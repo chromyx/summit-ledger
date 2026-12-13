@@ -1,7 +1,4 @@
-export const dynamic='force-dynamic'
-export async function GET(req){
- if(!req.headers.get('oai-authenticated-user-id'))return new Response(null,{status:401})
- try{
+export async function quote(){ try{
  const res=await fetch('https://kursikembimit.al/en/banka/iliria-98',{signal:AbortSignal.timeout(6000)})
  const html=await res.text()
  const date=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Tirane'}).format(new Date())
@@ -13,3 +10,4 @@ export async function GET(req){
  return Response.json({sell,date},{headers:{'Cache-Control':'private,max-age=900'}})
  }catch{return Response.json(null,{status:503})}
 }
+
