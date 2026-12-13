@@ -1,0 +1,7 @@
+*.sqlite*
+.env*
+.dev.vars*
+.wrangler/
+node_modules/
+*.backup
+preview.json

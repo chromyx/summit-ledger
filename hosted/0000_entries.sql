@@ -1,0 +1,1 @@
+CREATE TABLE entries(owner TEXT NOT NULL, seq INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(owner,seq));

@@ -1,0 +1,1 @@
+export default function Page(){return <><link rel="stylesheet" href="/style.css"/><main id="app">Loading your ledger…</main><dialog id="modal"></dialog><script type="module" src="/dashboard.mjs" async/></>}
