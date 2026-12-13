@@ -2,7 +2,6 @@ export const accounts=['BKT · ALL','Raiffeisen · ALL','Raiffeisen · EUR','Cas
 export const categories=['Food','Fuel','Phone','Motorcycle','Travel','Shopping','Education','Personal','Health','Other','Relocation']
 export const pay=['FREDI','Eda Dental','Other income']
 export const extras=['Bonus','Project','Asset sale','Family','Other extra']
-export const budgets={Fuel:4000,Phone:950,Motorcycle:450}
 export const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Tirane'}).format(new Date())
 export const month=d=>d.slice(0,7)
 export const euro=a=>a.endsWith('EUR')
@@ -34,6 +33,7 @@ export function ledger(rows){
  if(x.source==='Travel'){b.travel-=v;a.travel+=v}
  else if(x.source==='Austria')b.fund-=v
  else {b.free-=v;a.fromSpending=round(a.fromSpending+v)}
+ }else if(type==='Travel to spending'){b.travel-=n;b.free+=n;a.returned=round((a.returned||0)+n)
  }else if(type==='Transfer'){
  credit(account,-n);credit(x.to,x.received)
  b.free+=value(x.to,x.received,b.rate)-value(account,n,b.rate)
@@ -50,11 +50,10 @@ export function ledger(rows){
 export function status(b,m){
  const a=b.months[m]||blank()
  const due=Math.max(0,round(target(m)-a.locked))
- const essentials=round(Object.entries(budgets).reduce((s,[k,v])=>s+Math.max(0,v-(a.spent[k]||0)),0))
- const hold=a.closed?0:round(essentials+due)
+ const hold=a.closed?0:due
  const other=Object.entries(a.spent).reduce((sum,[k,v])=>sum+(!['Travel','Relocation'].includes(k)?v:0),0)
- const estimate=Math.max(0,round(90000-50000-essentials-other))
- return {a,due,essentials,hold,estimate,safe:Math.max(0,round(b.free-hold))}
+ const estimate=Math.max(0,round(90000-50000-other))
+ return {a,due,hold,estimate,safe:Math.max(0,round(b.free-hold))}
 }
 export function leftover(b,m){
  const {a}=status(b,m)
@@ -83,7 +82,7 @@ export function validate(rows,x,now=today()){
  const m=month(date),{a,due}=status(b,m)
  valid(!a.closed,'That month is closed.')
  valid(typeof x.note==='string'&&x.note.length<=160,'Keep the note under 160 characters.')
- valid(['Opening','Income','Extra','Expense','Transfer','Allocate','Close','Reverse'].includes(type),'Invalid entry.')
+ valid(['Opening','Income','Extra','Expense','Transfer','Allocate','Close','Reverse','Travel to spending'].includes(type),'Invalid entry.')
  valid((rows.length===0)===(type==='Opening'),'Check your opening count first.')
  if(['Opening','Extra','Allocate','Close'].includes(type)){amount(x.austria);amount(x.travel)}
  if(type==='Opening'){
@@ -97,11 +96,12 @@ export function validate(rows,x,now=today()){
  if(type==='Extra')valid(extras.includes(category)&&round(x.austria+x.travel)<=value(account,n,b.rate),'Split only the extra amount you received.')
  if(type==='Expense')valid(categories.includes(category)&&(['Spending','Travel'].includes(x.source)||x.source==='Austria'&&category==='Relocation'),'Austria funds are for relocation only.')
  if(type==='Transfer'){valid(accounts.includes(x.to)&&x.to!==account,'Choose a different account.');amount(x.received,.01);valid(euro(account)!==euro(x.to)||n===x.received,'Same-currency transfers must balance.')}
+ if(type==='Travel to spending')amount(n,.01)
  if(type==='Allocate')valid(x.austria+x.travel>0,'Enter an allocation.')
  if(type==='Close')valid((m<month(now)||new Date(Date.parse(date)+86400000).toISOString().slice(0,7)!==m)&&(!due||x.acceptShort===true),'Close at month end and acknowledge any shortfall.')
  if(type==='Reverse'){
  const old=rows[x.ref-1]
- valid(Number.isInteger(x.ref)&&old&&['Income','Expense','Extra','Transfer','Allocate'].includes(old.type)&&!b.voided.has(x.ref)&&!b.months[month(old.date)].closed&&x.note.trim(),'Select an open entry and give a reason.')
+ valid(Number.isInteger(x.ref)&&old&&['Income','Expense','Extra','Transfer','Allocate','Travel to spending'].includes(old.type)&&!b.voided.has(x.ref)&&!b.months[month(old.date)].closed&&x.note.trim(),'Select an open entry and give a reason.')
  }
  const next=ledger([...rows,x])
  if(type==='Reverse')for(const item of Object.values(next.months))valid(item.pay>=item.locked,'That salary already funds a lock.')

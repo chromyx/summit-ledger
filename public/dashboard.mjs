@@ -58,14 +58,14 @@ function render(){
  const euros=n=>'€'+num(round(n/rate))
  const f=forecast(b,today(),end)
  const start=setup?'<div class="muted row"><span>Provisional · '+lek(b.total)+' total. Confirm your account split before logging.</span>'+btn('Count accounts','Opening','primary')+'</div>':''
- const quick='<div class="quick">'+btn('− Expense','Expense','primary')+btn('+ Income','Income')+btn('+ Bonus','Extra')+btn('Set aside','Allocate')+'</div><div class="quick cashActions">'+btn('Cash bonus','CashBonus')+btn('Deposit cash','Deposit')+'</div>'
+ const quick='<div class="quick">'+btn('− Expense','Expense','primary')+btn('+ Income','Income')+btn('+ Bonus','Extra')+btn('Set aside','Allocate')+'</div><div class="quick cashActions">'+btn('Cash received','CashBonus')+btn('Deposit cash','Deposit')+'</div>'
  const head='<header><strong class="logo">'+logo+' Summit</strong><nav>'+tabs.map(t=>btn(t,t,t===tab?'active':'')).join('')+'</nav>'+(local?'Preview':'<form action="/logout" method="post"><button>Lock</button></form>')+'</header>'
  const home=()=>{
  const cap=Math.max(90000,a.income,a.out,a.saved)
- return '<div class="hero">'+art+'<article><b>Travel available now</b><div class="amount">'+num(b.travel)+' <span>ALL</span></div><small>'+euros(b.travel)+' · Rolls over each month</small>'+bar(b.travel,Math.max(34600,b.travel))+'<small>'+lek(b.free)+' unassigned · '+lek(live.safe)+' extra after estimates</small></article></div>'+quick+
- '<div class="cards">'+card('Austria · March 2028',forecast(b).base,euros(forecast(b).base)+' projected at 50,000 / month')+card('Protected today',b.fund,euros(b.fund)+' in Austria savings')+card('Travel per month',34600,euros(34600)+' before other expenses · from January')+'</div>'+
+ return '<div class="hero">'+art+'<article><b>Safe to spend today</b><div class="amount">'+num(live.safe)+' <span>ALL</span></div><small>'+euros(live.safe)+' · Spending balance '+lek(b.free)+'</small>'+bar(live.safe,b.free)+'<small>'+(live.hold?lek(live.hold)+' pending for Austria':'No pending Austria lock')+'</small></article></div>'+quick+
+ '<div class="cards">'+card('Austria · March 2028',forecast(b).base,euros(forecast(b).base)+' projected at 50,000 / month')+card('Protected today',b.fund,euros(b.fund)+' in Austria savings')+card('Travel fund',b.travel,euros(b.travel)+' · Rolls over each month')+'</div>'+
  '<div class="grid">'+panel('Cash flow · '+title(month),[['Money in',a.income],['Money out',a.out],['Saved for Austria',a.saved]].map(([k,v])=>'<div class="row"><span>'+k+'</span><b>'+lek(v)+'</b></div>'+bar(v,cap)).join('')+line('Monthly lock',lek(a.locked),target(month)?lek(due)+' remaining · 11th, Tirana time':'Starts January 2027')+(a.closed?'<span class="tag">Closed</span>':btn('Close month','Close')))+
- panel('Savings plan',line('Austria each month',lek(50000),'From January · locks on the 11th')+(target(month)?line('Travel estimate',lek(estimate),'90,000 pay less savings, routine costs and other spending. Excludes bonuses.'):line('December pay remaining',lek(0),'Monthly savings start in January 2027.'))+line('Added to travel',lek(a.travelAdded))+line('Travel spent',lek(a.spent.Travel||0))+line('Other spending',lek(round(a.out-(a.spent.Travel||0)-(a.spent.Relocation||0))))+'<small>Fuel, phone and motorcycle total 5,400 ALL estimated. Log actual purchases yourself.</small>')+'</div>'+
+ panel('Savings plan',line('Austria each month',lek(50000),'From January · locks on the 11th')+(target(month)?line('Travel estimate',lek(estimate),'90,000 pay less 50,000 savings and actual non-trip spending.'):line('December pay remaining',lek(0),'Monthly savings start in January 2027.'))+line('Added to travel',lek(a.travelAdded))+line('Back to spending',lek(a.returned||0))+line('Travel spent',lek(a.spent.Travel||0))+line('Other spending',lek(round(a.out-(a.spent.Travel||0)-(a.spent.Relocation||0))))+btn('Move travel to spending','Travel to spending'))+'</div>'+
  panel('Recent entries',history(4))
  }
  function history(limit){
@@ -75,7 +75,7 @@ function render(){
  const reversed=b.voided.has(x.id)
  const detail=[x.date,x.account,x.to&&'to '+x.to+' · '+native(x.to,x.received),x.source,x.note,x.ref&&'#'+x.ref].filter(Boolean).map(esc).join(' · ')
  const split=['Extra','Close','Allocate','Opening'].includes(x.type)?'<br>Austria '+lek(x.austria)+' · Travel '+lek(x.travel):''
- return line('#'+x.id+' '+esc(x.category||x.type)+(reversed?' · reversed':''),(x.type==='Reverse'?'':money(x))+(!limit&&!reversed&&!a.closed&&['Expense','Extra','Income','Allocate','Transfer'].includes(x.type)?'<br>'+btn('Correct','Reverse-'+x.id):''),detail+split)
+ return line('#'+x.id+' '+esc(x.category||x.type)+(reversed?' · reversed':''),(x.type==='Reverse'?'':money(x))+(!limit&&!reversed&&!a.closed&&['Expense','Extra','Income','Allocate','Transfer','Travel to spending'].includes(x.type)?'<br>'+btn('Correct','Reverse-'+x.id):''),detail+split)
  }).join('')||'<small>No entries this month.</small>'
  }
  const accountsPage=()=>panel('Where your money is',accounts.map(k=>line(k,setup?'Pending':native(k,b.wallet[k]))).join('')+line('Total at book rate',lek(b.total),'1 EUR = '+b.rate.toFixed(2)+' ALL')+'<div class="row">'+btn('Transfer / deposit','Transfer','primary')+btn('Check balances','Check')+'</div>')+panel('How it is allocated',line('Austria',lek(b.fund))+line('Travel',lek(b.travel))+line('Spending & bills',lek(b.free))+'<small>Allocations stay in the same accounts. A cash deposit moves funds between accounts once.</small>')
@@ -108,17 +108,19 @@ function openForm(action){
  body=line('Income',lek(a.income))+line('Expenses',lek(a.out))+line('Austria saved',lek(a.saved))+line('Available balance now',lek(b.free))+'<small>Unallocated income from this month defaults to travel. Adjust before closing. Closing freezes this month.</small>'+alloc(0,leftover(b,month))+(due?'<label class="ack"><input name="acceptShort" type="checkbox" required> Close with a '+lek(due)+' shortfall</label>':'')
  }else if(type==='Reverse'){
  heading='Reverse entry #'+id;body='<p>Keep the original visible, undo its effect and add a corrected entry separately.</p>'
+ }else if(type==='Travel to spending'){
+ body=line('Travel available',lek(b.travel))+input('Move to spending · ALL','n')
  }else if(type==='Allocate'){
  heading='Set aside extra money';body=line('Spending balance',lek(b.free),'Extra allocations are separate from the monthly lock.')+alloc()
  }else{
  if(type==='Income')body=choose('Received from','category',pay)+'<small>FREDI · 40,000 ALL to BKT. Eda · 50,000 ALL. Record only the amount received.</small>'
  if(type==='Expense')body=choose('Category','category',categories,kind==='Trip'?'Travel':'Food')
- if(type==='Extra'){heading=kind==='CashBonus'?'Cash bonus':'Bonus or extra income';body=choose('Source','category',extras)}
+ if(type==='Extra'){heading=kind==='CashBonus'?'Cash received':'Bonus or extra income';body=choose('Source','category',extras)}
  if(kind==='Deposit')heading='Deposit cash'
  body+=input('Amount · account currency','n')+(['CashBonus','Deposit'].includes(kind)?choose('Cash received / held','account',accounts.slice(3)):pick('account',type==='Income'?accounts[0]:type==='Transfer'?accounts[3]:accounts[1]))
  if(type==='Transfer')body+=(kind==='Deposit'?choose('Deposit into','to',accounts.slice(0,3),accounts[1]):pick('to',accounts[1]))+'<div id="exchange"></div>'
  if(type==='Expense')body+='<div id="source"></div>'
- if(type==='Extra')body+='<small>Split the bonus in ALL. Anything left stays spendable.</small>'+alloc()
+ if(type==='Extra')body+=choose('Allocate to','destination',['Spending','Travel','Austria','Split'])+'<div id="split" hidden><small>Split in ALL. The remainder stays in spending.</small>'+alloc()+'</div>'
  body+=input('Date','date',today(),'date')
  }
  if(!['Opening','Check'].includes(type))body+=input(type==='Reverse'?'Reason':type==='Expense'?'What did you pay for?':'Note (optional)','note','','text')
@@ -138,6 +140,11 @@ function openForm(action){
  if(type==='Opening'||type==='Check'){
  x.balances={};accounts.forEach((k,i)=>{x.balances[k]=Number(x['bal'+i]);delete x['bal'+i]})
  }
+ if(type==='Extra'){
+ const total=value(x.account,x.n,b.rate)
+ if(x.destination!=='Split'){x.travel=x.destination==='Travel'?total:0;x.austria=x.destination==='Austria'?total:0}
+ delete x.destination
+ }
  if(type==='Transfer'&&!el.received)x.received=x.n
  if(type==='Reverse')x.ref=Number(id)
  if(type==='Close'){x.date=new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).toISOString().slice(0,10);x.acceptShort=!!el.acceptShort?.checked}
@@ -152,6 +159,7 @@ function openForm(action){
  if(type==='Opening')msg+=' · Left for spending '+lek(round(total-x.austria-x.travel))
  else msg+=accounts.map(k=>'<br>'+k+' · '+native(k,round(x.balances[k]-b.wallet[k]))).join('')
  }else if('austria' in x)msg='Left for spending · '+lek(round((type==='Extra'?v:b.free)-x.austria-x.travel))
+ else if(type==='Travel to spending')msg='Travel left '+lek(round(b.travel-x.n))+' · Spending balance '+lek(round(b.free+x.n))
  else if(type==='Transfer')msg='Bank and cash balances change. Income stays the same.'+(el.received?' Conversion difference · '+lek(round(value(x.to,x.received,b.rate)-v)):'')
  else if(type==='Expense')msg='Account · '+native(x.account,b.wallet[x.account])+' · '+x.source+' left after entry '+lek(round((x.source==='Travel'?b.travel:x.source==='Austria'?b.fund:b.free)-v))
  else if(x.account)msg='Account balance · '+native(x.account,b.wallet[x.account])+' · Entry '+lek(v)
@@ -160,6 +168,10 @@ function openForm(action){
  controls();summary()
  form.oninput=summary
  form.onchange=e=>{
+ if(type==='Extra'){
+ const hidden=el.destination.value!=='Split'
+ $('#split').hidden=hidden;el.austria.disabled=hidden;el.travel.disabled=hidden
+ }
  if(e.target.name==='category'&&type==='Income')el.account.value=el.category.value==='FREDI'?accounts[0]:accounts[1]
  if(kind==='Deposit'&&e.target.name==='account')el.to.value=euro(el.account.value)?accounts[2]:accounts[1]
  if(e.target.name==='category'||type==='Transfer'&&['account','to'].includes(e.target.name))controls()
