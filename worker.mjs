@@ -1,4 +1,4 @@
-import {api} from './api.mjs'
+import {api,sync} from './api.mjs'
 import {quote} from './hosted/rate.js'
 const enc=new TextEncoder()
 const policy={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}
@@ -11,7 +11,10 @@ const hash=async s=>new Uint8Array(await crypto.subtle.digest('SHA-256',enc.enco
 function equal(a,b){let diff=a.length^b.length;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];return diff===0}
 const cookie='__Host-summit'
 const redirect=value=>new Response(null,{status:303,headers:{...policy,Location:'/', 'Set-Cookie':cookie+'='+value+'; Secure; HttpOnly; Path=/; SameSite=Lax; Max-Age='+(value?2592000:0)}})
-export default {async fetch(req,env){
+const database=env=>({
+ all:async()=> (await env.DB.prepare('SELECT body FROM entries ORDER BY seq').all()).results.map(r=>JSON.parse(r.body)),
+ append:async(i,s)=>(await env.DB.prepare('INSERT OR IGNORE INTO entries VALUES(?,?)').bind(i,s).run()).meta.changes})
+export default {async scheduled(_event,env){await sync(database(env))},async fetch(req,env){
  const u=new URL(req.url),path=u.pathname
  if(!env.LEDGER_PASSWORD||env.LEDGER_PASSWORD.length<20)return new Response('Setup pending',{status:503})
  const post=req.method==='POST'
@@ -30,9 +33,7 @@ export default {async fetch(req,env){
  if(post&&path==='/logout')return redirect('')
  const match=req.headers.get('Cookie')?.match(/(?:^|; *)__Host-summit=(\d{13})\.([a-zA-Z0-9+/]{43}=)(?:;|$)/)
  if(!match||+match[1]<=Date.now()||!equal(await sign(match[1]),Uint8Array.from(atob(match[2]),c=>c.charCodeAt(0))))return path==='/'?login(u.searchParams.get('retry')):new Response(null,{status:401,headers:policy})
- if(path==='/api')return api(req,{
- all:async()=> (await env.DB.prepare('SELECT body FROM entries ORDER BY seq').all()).results.map(r=>JSON.parse(r.body)),
- append:async(i,s)=>(await env.DB.prepare('INSERT OR IGNORE INTO entries VALUES(?,?)').bind(i,s).run()).meta.changes})
+ if(path==='/api')return api(req,database(env))
  if(path==='/api/preview')return Response.json(env.OPENING?JSON.parse(env.OPENING):null,{headers:policy})
  if(path==='/api/rate')return quote()
  const asset=await env.ASSETS.fetch(req)

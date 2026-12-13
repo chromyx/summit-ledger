@@ -1,4 +1,4 @@
-import {types,costs,tasks,defaults,today,book,check,forecast} from './book.mjs'
+import {accounts,categories,pay,extras,budgets,today,month as ym,euro,value,round,target,ledger,status,forecast,validate} from './ledger.mjs'
 const $=s=>document.querySelector(s),app=$('#app'),modal=$('#modal')
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const num=n=>n.toLocaleString('en-US',{maximumFractionDigits:2}),lek=n=>num(n)+' ALL',eur=n=>'€'+(n/b.rate).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
@@ -30,157 +30,168 @@ async function request(entry){
  if(!r.ok)throw Error(data)
  rows=data
 }
+const local=location.hostname==='127.0.0.1'
+const native=(key,n)=>euro(key)?'€'+num(n):lek(n)
+const tabs=['Overview','Accounts','Austria','History']
+const title=m=>new Date(m+'-01T12:00:00').toLocaleDateString('en-GB',{month:'long',year:'numeric'})
+const money=x=>x.type==='Opening'?lek(Object.entries(x.balances).reduce((s,[k,v])=>s+value(k,v,x.rate),0)):x.account?native(x.account,x.n):lek(x.n??round((x.austria||0)+(x.travel||0)))
+let revision=0
 async function load(){
- await request()
- if(!rows.length)draft=await fetch(location.hostname==='127.0.0.1'?'/preview':'/api/preview').then(r=>r.ok?r.json():null)
- render()
+ if(busy||modal.open)return
+ const token=++revision
+ try{
+ const r=await fetch('/api',{headers:{'X-Summit':'1'}})
+ if(r.status===401)return location.reload()
+ if(!r.ok)throw Error()
+ const data=await r.json()
+ if(!data.length)draft=await fetch(local?'/preview':'/api/preview').then(r=>r.json())
+ if(token!==revision||busy||modal.open)return
+ rows=data;render()
+ }catch{app.innerHTML='<p>Could not load your ledger. Check your connection.</p>'+btn('Retry','retry')}
 }
 function render(){
- b=book(rows.length?rows:draft?[draft]:[])
- if(quote)b.rate=quote.sell;const a=b.months[month]||{income:0,save:0,trip:0,extra:0,spend:0,travel:0,buffer:0}
- const limits={...defaults,...b.limits[month]},goal=22000*b.rate,total=b.cash+b.fund+b.travel+b.reserve
- const entries=rows.map((x,i)=>({...x,id:i+1})).filter(x=>!b.voided.has(x.id))
- const actual=t=>entries.filter(x=>x.date.startsWith(month)&&x.type===t).reduce((s,x)=>s+x.n,0)
- const tabs=['Overview','Budget','Travel','Austria','History']
- app.innerHTML='<header><strong class="logo">'+logo+' Summit</strong><nav>'+tabs.map(t=>btn(t,t,tab===t?'active':'')).join('')+'</nav>'+btn(rows.length?'＋ Add entry':'Set balances',rows.length?'add':'open','primary')+'</header><div class="row"><h1>'+({Overview:'Your money',Budget:'Monthly budget',Travel:'Travel fund',Austria:'Move to Austria',History:'Activity log'}[tab])+'</h1>'+(tab==='Austria'?'<select aria-label="Departure" id="end">'+options(['2028-03','2028-09'],end)+'</select>':'<input aria-label="Budget month" type="month" id="month" min="2026-12" value="'+month+'">')+'</div>'+
- (!rows.length?'<div class="muted row"><span>'+(draft?'Provisional balances · Confirm after Monday’s count.':'Start with what you have today.')+'</span>'+btn('Review balances','open')+'</div>':'')+
- (tab==='Overview'?overview():tab==='Budget'?budget():tab==='Travel'?travel():tab==='Austria'?plan():history())+
- '<footer class="row"><small>'+(location.hostname==='127.0.0.1'?'Local preview · This PC only':'Private ledger')+' · 1 EUR = '+b.rate.toFixed(2)+' ALL · '+(quote?'Iliria 98 via kursikembimit.al · '+quote.date:'Fallback · live quote unavailable')+'</small>'+btn('Update fallback','rate')+(location.hostname==='127.0.0.1'?'':'<form method=post action=/logout><button>Lock</button></form>')+'</footer>'
- if(tab==='Travel'){
- const calc=()=>{const cost=Math.ceil(Math.max(0,+$('#price').value)*Math.max(1,+$('#times').value)*b.rate)
- const spare=78000-cost
- $('#impact').textContent=lek(cost)+' for trips · '+(spare>=0?lek(spare)+' left to save':'Short by '+lek(-spare))+' · '+lek(Math.max(0,cost-b.travel))+' still needed in travel. If repeated monthly from January 2027, March 2028 would be '+eur(b.fund+forecast(b,'2028-03').count*spare)+' including this month if still open, before adjusting for current deposits.'}
- $('#price').oninput=$('#times').oninput=calc;calc()
+ b=ledger(rows)
+ const setup=!rows.length
+ if(setup){b.fund=draft.fund;b.total=draft.n;b.free=round(b.total-b.fund)}
+ const m=ym(today()),live=status(b,m),{a,due,essentials,buffer}=status(b,month)
+ const rate=quote?.sell||b.rate
+ const euros=n=>'€'+num(round(n/rate))
+ const f=forecast(b,today(),end)
+ const start=setup?'<div class="muted row"><span>Provisional · '+lek(b.total)+' total. Confirm your account split before logging.</span>'+btn('Count accounts','Opening','primary')+'</div>':''
+ const quick='<div class="quick">'+btn('− Expense','Expense','primary')+btn('+ Income','Income')+btn('+ Bonus','Extra')+btn('Set aside','Allocate')+'</div>'
+ const head='<header><strong class="logo">'+logo+' Summit</strong><nav>'+tabs.map(t=>btn(t,t,t===tab?'active':'')).join('')+'</nav>'+(local?'Preview':'<form action="/logout" method="post"><button>Lock</button></form>')+'</header>'
+ const home=()=>{
+ const cap=Math.max(90000,a.income,a.out,a.saved)
+ return '<div class="hero">'+art+'<article><b>Safe to spend today</b><div class="amount">'+num(live.safe)+' <span>ALL</span></div><small>'+lek(b.free)+' available · '+lek(live.hold)+' planned</small>'+bar(live.safe,b.free)+'<small>After remaining bills, buffer and Austria target</small></article></div>'+quick+
+ '<div class="cards">'+card('Austria · March 2028',forecast(b).base,euros(forecast(b).base)+' projected at 50,000 / month')+card('Protected today',b.fund,euros(b.fund)+' in Austria savings')+card('Travel rollover',b.travel,'Available on top of safe spending')+'</div>'+
+ '<div class="grid">'+panel('Cash flow · '+title(month),[['Money in',a.income],['Money out',a.out],['Saved for Austria',a.saved]].map(([k,v])=>'<div class="row"><span>'+k+'</span><b>'+lek(v)+'</b></div>'+bar(v,cap)).join('')+line('Monthly lock',lek(a.locked),target(month)?lek(due)+' remaining · 11th, Tirana time':'Starts January 2027')+(a.closed?'<span class="tag">Closed</span>':btn('Close month','Close')))+
+ panel('Spending plan',Object.entries({...budgets,Personal:5100}).map(([k,v])=>line(k,lek(a.spent[k]||0),'Budget '+lek(v))).join('')+line('Travel spent',lek(a.spent.Travel||0))+line('Other expenses',lek(round(a.out-Object.keys({...budgets,Personal:1,Travel:1}).reduce((s,k)=>s+(a.spent[k]||0),0)))) )+'</div>'+
+ panel('Recent entries',history(4))
  }
- function overview(){
- const f=forecast(b,end)
- const incoming=a.income+a.extra+entries.filter(x=>x.date.startsWith(month)&&types[x.type]==='extra'&&x.destination==='Travel').reduce((s,x)=>s+x.n,0)
- const outgoing=a.spend+a.travel+entries.filter(x=>x.date.startsWith(month)&&['course','move'].includes(types[x.type])).reduce((s,x)=>s+x.n,0)
- const cap=Math.max(90000,incoming,outgoing,a.save+a.extra)
- return '<div class="hero">'+art+'<article><div class="row"><b>Austria fund</b><span class="tag">'+(end==='2028-03'?'March':'September')+' 2028</span></div><div class="amount">'+num(b.fund)+' <span>ALL</span></div>'+eur(b.fund)+bar(b.fund,goal)+'<div class="row"><small>'+num(100*b.fund/goal)+'% of €22,000</small><small>'+eur(Math.max(0,goal-b.fund))+' to go</small></div></article></div>'+
- '<div class="cards">'+card('Spendable',b.cash,'After all allocations')+card('Travel',b.travel,'Separate from Austria')+card('German courses',b.reserve,'Reserved until paid')+'</div>'+
- '<div class="grid">'+panel('Cash flow · '+month,[['In',incoming],['Out',outgoing],['Saved for Austria',a.save+a.extra]].map(([t,v])=>'<div class="row"><span>'+t+'</span><b>'+lek(v)+'</b></div>'+bar(v,cap)).join('')+line('Total held today',lek(total))+'<div class="row">'+btn('Income','cash')+btn('Expense','spend')+btn('Bonus','bonus','primary')+btn('Save','save')+'</div>')+
- panel('Departure forecast',line('Base plan',eur(f.base),f.count+' contribution months')+line('Stretch plan',eur(f.stretch),'If all remaining buffer is saved')+'<p class="muted">'+(f.base<goal?lek(Math.ceil(goal-f.base))+' short of €22,000 on the base plan.':'Base plan reaches €22,000.')+' Estimates exclude unconfirmed extras.</p><br>'+btn('See Austria plan','Austria'))+'</div>'
+ function history(limit){
+ let list=rows.map((x,i)=>({...x,id:i+1})).filter(x=>ym(x.date)===month).reverse()
+ if(limit)list=list.slice(0,limit)
+ return list.map(x=>{
+ const reversed=b.voided.has(x.id)
+ const detail=[x.date,x.account,x.to&&'to '+x.to+' · '+native(x.to,x.received),x.source,x.note,x.ref&&'#'+x.ref].filter(Boolean).map(esc).join(' · ')
+ const split=['Extra','Close','Allocate','Opening'].includes(x.type)?'<br>Austria '+lek(x.austria)+' · Travel '+lek(x.travel):''
+ return line('#'+x.id+' '+esc(x.category||x.type)+(reversed?' · reversed':''),(x.type==='Reverse'?'':money(x))+(!limit&&!reversed&&!a.closed&&['Expense','Extra','Income','Allocate','Transfer'].includes(x.type)?'<br>'+btn('Correct','Reverse-'+x.id):''),detail+split)
+ }).join('')||'<small>No entries this month.</small>'
  }
-
- function budget(){
- const closed=b.closed.has(month)
- const list=names=>names.map(t=>{
- const v=actual(t),l=limits[t]
- return line(t,lek(v)+' / '+num(l),v>l&&types[t]==='spend'?'<span class="warn">Over by '+lek(v-l)+'</span>':'')+bar(v,l)
- }).join('')
- const left=limits['Fredi salary']+limits['Eda salary']-Object.entries(limits).filter(([t])=>types[t]!=='cash').reduce((s,[,v])=>s+v,0)
- return '<div class="muted row"><span>Actual / planned · ALL · '+(left<0?'Overallocated by ':'Unallocated ')+lek(Math.abs(left))+(month==='2026-12'?' · December is for setup. Targets start in January.':'')+'</span>'+(closed?'Closed':btn('Edit budget','budget'))+'</div><div class="grid">'+panel('Income & allocations',list(['Fredi salary','Eda salary','Austria deposit','Travel deposit'])+line('Buffer transferred',lek(a.buffer))+line('Extras to Austria',lek(a.extra)))+panel('Expenses',list(['Phone','Fuel','Food','Motorcycle service','Personal'])+line('Total spent',lek(a.spend))+'<small>Service averages 450 ALL per month, or 5,400 per year. Record actual bills when paid.</small>')+'</div>'+panel('Month end',line('Unused personal budget',lek(Math.max(0,limits.Personal-actual('Personal')-a.buffer)),'Transfer only if the cash is still available.')+'<div class="row">'+(closed?'Month closed':btn('Transfer buffer','buffer')+btn('Close month','close'))+'</div>')
- }
- function travel(){
- let remaining=b.travel
- return '<div class="cards">'+card('Available now',b.travel,eur(b.travel))+card('Added this month',a.trip,'From your cash')+card('Spent this month',a.travel,'Travel only')+'</div>'+panel('Weekend calculator','<label>Trip price in euros<input type="number" min="0" id="price" value="120"></label><label>Trips this month<input type="number" min="1" max="31" id="times" value="1"></label><div class="muted" id="impact"></div><small>Assumes 90,000 ALL salary and 12,000 ALL for living and buffer. No family money assumed.</small>')+panel('Upcoming trips','<div class="row">'+btn('Plan a trip','plan','primary')+btn('Add travel money','trip')+btn('Log expense','travel')+'</div>'+b.plans.sort((a,b)=>a.date.localeCompare(b.date)).map(x=>{
- const spent=entries.filter(e=>e.type==='Travel expense'&&e.trip===x.id).reduce((s,e)=>s+e.n,0)
- remaining-=Math.max(0,x.n-spent)
- return line(esc(x.note),lek(spent)+' / '+lek(x.n),x.date+' · '+(spent>x.n?'Over budget by '+lek(spent-x.n):spent===x.n?'Paid':remaining<0?'Cumulative shortfall '+lek(-remaining):'Covered'))
- }).join('')+'<p class="muted">Plans reserve no real money. Trips are checked in date order against today’s travel balance. A €120 trip needs '+lek(Math.ceil(120*b.rate))+' in this fund.</p>')
- }
- function plan(){
- const f=forecast(b,end),cost=Object.values(costs).reduce((s,n)=>s+n,0),rem=Object.entries(costs).reduce((s,[t,n])=>s+Math.max(0,n*b.rate-(b.paid[t]||0)),0)
- return '<div class="grid">'+panel('Savings outlook',line('Base',eur(f.base),lek(f.base))+line('Stretch',eur(f.stretch),lek(f.stretch))+[22000,25000].map(v=>line('Gap to €'+num(v),eur(Math.max(0,v*b.rate-f.base)),f.count?lek(Math.max(0,Math.ceil((v*b.rate-f.base)/f.count)))+' extra per month':'No months left')).join('')+line('After remaining costs',eur(f.base-rem),'Base less reserves and unpaid estimates')+'<div class="muted">'+f.count+' eligible months from January 2027. Stretch assumes unused personal budgets are saved. No Austrian wages, future sales or bonuses included.</div>')+panel('Expected family help','German courses, IELTS and tuition, plus possible living support. No support is counted until received. Keep the course reserve until payment is confirmed.')+panel('Preparation · '+b.done.size+' / '+tasks.length,tasks.map((t,i)=>'<div class="line"><label><input type="checkbox" data-task="'+i+'" '+(b.done.has(t)?'checked':'')+'>'+t+'</label></div>').join(''))+'</div>'+panel('Provisional costs · €'+num(cost),Object.entries(costs).map(([t,n])=>line(t,'€'+num(n),lek(b.paid[t]||0)+' paid')).join('')+btn('Record relocation payment','move'))+panel('German course reserves',['German B1.1','German B1.2'].map((t,i)=>line(t,lek((i?20000:18500)-(b.paid[t]||0)),'Remaining')).join(''))
- }
- function history(){
- return panel('All dates','<div class="row"><select aria-label="Filter history" id="filter">'+options(['All entries',...Object.keys(types)],filter)+'</select>'+btn('Export JSON','export')+'</div>'+rows.map((x,i)=>{
- if(filter&&filter!=='All entries'&&filter!==x.type)return ''
- const voided=b.voided.has(i+1)
- return line('#'+(i+1)+' · '+x.type+(x.ref?' #'+x.ref:'')+(voided?' · Reversed':''),(x.n?x.type==='Exchange rate'?num(x.n):lek(x.n):'')+(!voided&&!['Preparation','Opening','Correction','Close month'].includes(x.type)?' '+btn('Correct','reverse-'+(i+1)):''),x.date+' · '+esc(x.note))
- }).reverse().join(''))
+ const accountsPage=()=>panel('Where your money is',accounts.map(k=>line(k,setup?'Pending':native(k,b.wallet[k]))).join('')+line('Total at book rate',lek(b.total),'1 EUR = '+b.rate.toFixed(2)+' ALL')+'<div class="row">'+btn('Transfer / deposit','Transfer','primary')+btn('Check balances','Check')+'</div>')+panel('How it is allocated',line('Austria',lek(b.fund))+line('Travel',lek(b.travel))+line('Spending & bills',lek(b.free))+'<small>Allocations stay in the same accounts. A cash deposit moves funds between accounts once.</small>')
+ const plan=()=>'<div class="row muted">Departure<select id="end" aria-label="Departure">'+options(['2028-03','2028-09'],end)+'</select></div>'+panel('Austria readiness',line('Protected now',euros(b.fund),lek(b.fund))+bar(b.fund,22000*rate)+line('At 50,000 / month',euros(f.base),f.count+' open contribution months')+line('At 65,000 / month',euros(f.stretch),'Includes 15,000 extra each month if saved')+line('Base gap to €22,000',euros(Math.max(0,22000*rate-f.base)))+'<p class="muted">No future bonuses or family cash counted. Parents cover German courses. IELTS, tuition and living support remain estimates.</p>')+
+ panel('Weekend calculator','<label>Trip cost in euros<input id="price" type="number" min="0" value="120"></label><div id="impact"></div>'+btn('Log travel','Trip'))+
+ panel('Moving estimates',line('Documents and permit','€700')+line('IELTS and first tuition','€1,223')+line('Flight and freight','€1,000')+line('Housing and setup','€2,100')+line('Total estimate','€5,023','Before any family support. No emergency allocation.'))
+ app.innerHTML=head+'<div class="row"><h1>'+({Overview:'Your money',Accounts:'Accounts',Austria:'Moving to Austria',History:'Activity'}[tab])+'</h1>'+(['Overview','History'].includes(tab)?'<input id="month" type="month" min="2026-12" max="'+m+'" value="'+month+'" aria-label="Reporting month">':'')+'</div>'+start+
+ (tab==='Overview'?home():tab==='Accounts'?accountsPage():tab==='Austria'?plan():panel(title(month),history()+btn('Export ledger','Export')))+
+ '<footer><small>1 EUR = '+rate.toFixed(2)+' ALL · '+(quote?'Iliria 98 via kursikembimit.al · '+esc(quote.date):'Book rate · live quote unavailable')+'</small></footer>'
+ if($('#price')){
+ const calc=()=>{const cost=Math.ceil(Math.max(0,Number($('#price').value))*rate)
+ $('#impact').innerHTML=line('Trip cost',lek(cost))+line('After trip',lek(round(b.travel+live.safe-cost)),'Travel plus safe spending. A negative amount is a shortfall.')}
+ $('#price').oninput=calc;calc()
  }
 }
-const field=(label,name,value='',type='number',extra='')=>'<label>'+label+'<input required name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+extra+'></label>'
-const select=(label,name,opts,v)=>'<label>'+label+'<select name="'+name+'">'+options(opts,v)+'</select></label>'
-function show(act){
- const start=month===today().slice(0,7)?today():month+'-01'
- const kind=act.split('-')[0]
- const type=kind==='bonus'?'Bonus':Object.keys(types).find(t=>types[t]===kind)
- const d=draft||{fund:0,travel:0,n:0,one:18500,two:20000}
- const note='<label>Note<input name="note" maxlength="160"></label>'
- let title=kind==='buffer'?'Transfer buffer':type||'Add entry',body='',submit='Save entry'
- const amount=field('Amount · ALL','n','','number','min="1" inputmode="numeric"')
- if(kind==='open'){
- title='Opening balances';submit='Confirm balances'
- body='<small>Count cash and bank balances once. Moving existing cash into a bank changes nothing here.</small>'+field('Total held · ALL','n',d.n)+field('Austria fund','fund',d.fund)+field('Travel fund','travel',d.travel)+field('Unpaid B1.1','one',d.one)+field('Unpaid B1.2','two',d.two)+'<div id="left" class="muted"></div><small>Opening balances become a permanent record. Confirm only after counting.</small>'
- }else if(kind==='close'){
- body='<p>Close '+month+'? New transactions for this month will be blocked. Corrections remain visible. No funds will move.</p>';submit='Close '+month
- }else if(kind==='reverse'){
- title='Reverse #'+act.split('-')[1];body='Keep the original and record a reversal. Add the corrected transaction separately.'+field('Reason','note','','text');submit='Record correction'
- }else if(kind==='rate')body=field('Iliria · ALL per euro','n',b.rate,'number','step="0.01"')
- else if(kind==='budget')body=select('Category · '+month,'note',Object.keys(defaults))+field('New monthly amount · ALL','n','','number','min="0"')
- else if(kind==='plan')body=field('Destination or trip','note','','text')+field('Departure','date',today(),'date')+amount
- else{
- body=select('Entry type','type',Object.keys(types).filter(t=>['cash','save','trip','spend','travel','course','extra','move'].includes(types[t])),kind==='buffer'?'Buffer to Austria':type)+field('Date received or spent','date',start,'date','max="'+today()+'"')+amount+'<div id="details"></div>'
+const input=(label,name,v='',type='number')=>'<label>'+label+'<input name="'+name+'" type="'+type+'" value="'+esc(v)+'" '+(type==='number'?'min="0" step="0.01" inputmode="decimal" required':type==='date'?'required max="'+today()+'"':'maxlength="160"')+'></label>'
+const choose=(label,name,list,v)=>'<label>'+label+'<select name="'+name+'">'+options(list,v)+'</select></label>'
+function openForm(action){
+ const [kind,id]=action.split('-'),type=kind==='Trip'?'Expense':kind
+ const pick=(name,v)=>choose(name==='to'?'To':'Account',name,accounts,v)
+ const alloc=(n=0)=>input('Austria · ALL','austria',n)+input('Travel · ALL','travel',0)
+ let body='',heading=type
+ if(type==='Opening'||type==='Check'){
+ const opening=type==='Opening'
+ heading=opening?'Confirm opening count':'Balance check'
+ body='<small>Enter each account in its own currency. '+(opening?'Your estimated total is '+lek(draft.n)+'.':'This check leaves your ledger unchanged.')+'</small>'+accounts.map((k,i)=>input(k,'bal'+i,opening?0:b.wallet[k])).join('')+(opening?input('Book rate · ALL per euro','rate',90.1)+alloc(draft.fund):'')
+ }else if(type==='Close'){
+ const {a,due}=status(b,month)
+ heading='Close '+title(month)
+ body=line('Income',lek(a.income))+line('Expenses',lek(a.out))+line('Austria saved',lek(a.saved))+line('Available balance now',lek(b.free))+'<small>Allocate what remains or leave both at zero to carry it forward. Closing freezes this month.</small>'+alloc()+(due?'<label class="ack"><input name="acceptShort" type="checkbox" required> Close with a '+lek(due)+' shortfall</label>':'')
+ }else if(type==='Reverse'){
+ heading='Reverse entry #'+id;body='<p>Keep the original visible, undo its effect and add a corrected entry separately.</p>'
+ }else if(type==='Allocate'){
+ heading='Set aside extra money';body=line('Spending balance',lek(b.free),'Extra allocations are separate from the monthly lock.')+alloc()
+ }else{
+ if(type==='Income')body=choose('Received from','category',pay)+'<small>FREDI · 40,000 ALL to BKT. Eda · 50,000 ALL. Record only the amount received.</small>'
+ if(type==='Expense')body=choose('Category','category',categories,kind==='Trip'?'Travel':'Food')
+ if(type==='Extra'){heading='Bonus or extra income';body=choose('Source','category',extras)}
+ body+=input('Amount · account currency','n')+pick('account',type==='Income'?accounts[0]:type==='Transfer'?accounts[3]:accounts[1])
+ if(type==='Transfer')body+=pick('to',accounts[1])+'<div id="exchange"></div>'
+ if(type==='Expense')body+='<div id="source"></div>'
+ if(type==='Extra')body+='<small>Split the bonus in ALL. Anything left stays spendable.</small>'+alloc()
+ body+=input('Date','date',today(),'date')
  }
- modal.innerHTML='<form><div class="row"><h2>'+title+'</h2><button type="button" aria-label="Cancel" id="cancel">×</button></div>'+body+'<div role="alert" id="error"></div><button class="primary">'+submit+'</button></form>'
- const form=modal.querySelector('form')
+ if(!['Opening','Check'].includes(type))body+=input(type==='Reverse'?'Reason':'Note (optional)','note','','text')
+ modal.innerHTML='<form><div class="row"><h2>'+heading+'</h2><button type="button" id="cancel" aria-label="Cancel">×</button></div>'+body+'<div class="muted" id="summary"></div><div id="error" role="alert"></div><button class="primary">'+({Opening:'Confirm opening balances',Check:'Done',Close:'Close month',Reverse:'Confirm reversal'}[type]||'Save entry')+'</button></form>'
+ const form=modal.querySelector('form'),el=form.elements
  $('#cancel').onclick=()=>modal.close()
- function update(){
- if(kind==='open'){
- const data=new FormData(form)
- const left=+data.get('n')-['one','two','fund','travel'].reduce((s,k)=>s+Number(data.get(k)),0)
- $('#left').textContent='Spendable after allocations · '+lek(left)
- }
- if($('#details')){
- const k=types[form.elements.type.value]
- $('#details').innerHTML='<small>'+({cash:'Adds to spendable cash. Only enter money received since your opening count.',extra:'Only record a bonus once received.',save:'Moves cash into Austria. Saved entries stay in history.',trip:'Moves cash to travel.',spend:'Paid from spendable cash.',travel:'Paid only from travel.',move:'Paid from the Austria fund.',course:'Uses your course reserve once.'}[k])+'</small>'+(k==='move'?select('Cost','note',Object.keys(costs)):note)+(k==='extra'?select('Send to','destination',['Austria','Travel']):'')+(k==='travel'?'<label>Trip<select name="trip"><option value="0">Unplanned</option>'+b.plans.map(p=>'<option value="'+p.id+'">'+esc(p.note)+'</option>').join('')+'</select></label>':'')
+ function controls(){
+ if(type==='Transfer')$('#exchange').innerHTML=euro(el.account.value)!==euro(el.to.value)?input('Actual amount received · destination currency','received'):''
+ if(type==='Expense'){
+ const cat=el.category.value
+ $('#source').innerHTML=choose('Pay from','source',cat==='Relocation'?['Austria','Spending']:cat==='Travel'?['Travel','Spending']:['Spending'],cat==='Travel'&&b.travel===0?'Spending':undefined)
  }
  }
- if(kind==='open')form.oninput=update
- if($('#details'))form.elements.type.onchange=update
- update()
+ function collect(){
+ const x={date:today(),type,note:'',...Object.fromEntries(new FormData(form))}
+ for(const key of ['n','austria','travel','rate','received'])if(key in x)x[key]=Number(x[key])
+ if(type==='Opening'||type==='Check'){
+ x.balances={};accounts.forEach((k,i)=>{x.balances[k]=Number(x['bal'+i]);delete x['bal'+i]})
+ }
+ if(type==='Transfer'&&!el.received)x.received=x.n
+ if(type==='Reverse')x.ref=Number(id)
+ if(type==='Close'){x.date=new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).toISOString().slice(0,10);x.acceptShort=!!el.acceptShort?.checked}
+ return x
+ }
+ function summary(){
+ const x=collect(),v=x.account?value(x.account,x.n,b.rate):0
+ let msg=''
+ if(x.balances){
+ const total=round(accounts.reduce((s,k)=>s+value(k,x.balances[k],x.rate||b.rate),0))
+ msg='Counted '+lek(total)+' · Difference '+lek(round(total-b.total))
+ if(type==='Opening')msg+=' · Left for spending '+lek(round(total-x.austria-x.travel))
+ else msg+=accounts.map(k=>'<br>'+k+' · '+native(k,round(x.balances[k]-b.wallet[k]))).join('')
+ }else if('austria' in x)msg='Left for spending · '+lek(round((type==='Extra'?v:b.free)-x.austria-x.travel))
+ else if(type==='Transfer')msg='Bank and cash balances change. Income stays the same.'+(el.received?' Conversion difference · '+lek(round(value(x.to,x.received,b.rate)-v)):'')
+ else if(x.account)msg='Account balance · '+native(x.account,b.wallet[x.account])+' · Entry '+lek(v)
+ $('#summary').innerHTML=msg;$('#summary').hidden=!msg
+ }
+ controls();summary()
+ form.oninput=summary
+ form.onchange=e=>{
+ if(e.target.name==='category'&&type==='Income')el.account.value=el.category.value==='FREDI'?accounts[0]:accounts[1]
+ if(['category','account','to'].includes(e.target.name))controls()
+ summary()
+ }
  form.onsubmit=async e=>{
  e.preventDefault()
- const data=Object.fromEntries(new FormData(form))
- for(const k of ['n','one','two','fund','travel','trip'])if(k in data)data[k]=Number(data[k])
- const x={date:['budget','close'].includes(kind)?start:today(),type,n:0,note:'',...data}
- if(kind==='reverse')x.ref=Number(act.split('-')[1])
- await save(x)
+ if(busy)return
+ if(type==='Check'){modal.close();return}
+ const x=collect()
+ busy=true;revision++
+ try{
+ validate(rows,x);await request(x)
+ month=ym(x.date);modal.close();render()
+ }catch(err){$('#error').textContent=err.message}
+ finally{busy=false}
  }
  modal.showModal()
-}
-async function save(x){
- if(busy)return
- busy=true
- try{
- check(rows,x)
- await request(x)
- modal.close();render()
- }catch(e){if(modal.open)$('#error').textContent=e.message
- else{render();app.insertAdjacentHTML('afterbegin','<p class="warn">'+esc(e.message)+'</p>');window.scrollTo(0,0)}}
- finally{busy=false}
 }
 app.onclick=e=>{
  const act=e.target.closest('button')?.dataset.act
  if(!act)return
- if(['Overview','Travel','Budget','History','Austria'].includes(act)){tab=act;render();window.scrollTo(0,0);return}
- if(act==='export'){
+ if(act==='retry')return load()
+ if(tabs.includes(act)){tab=act;render();window.scrollTo(0,0);return}
+ if(act==='Export'){
  const a=document.createElement('a');a.download='summit-'+today()+'.json';a.href=URL.createObjectURL(new Blob([JSON.stringify(rows,null,2)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);return
  }
- show(!rows.length?'open':act)
+ openForm(rows.length?act:'Opening')
 }
-app.onchange=e=>{if(['times','price'].includes(e.target.id))return;
- const t=e.target
- if(t.id==='month'&&t.value)month=t.value
- if(t.id==='end')end=t.value
- if(t.id==='filter')filter=t.value
- if(t.dataset.task!==undefined){if(!rows.length){render();show('open');return}save({date:today(),type:'Preparation',note:tasks[+t.dataset.task],n:0});return}
- render()
-}
-function refresh(){if(!busy&&!modal.open)load().catch(()=>{app.innerHTML='<p>Unable to load balances. Check your connection and reload.</p>'})}
-window.addEventListener('focus',refresh)
-refresh()
-
-
-
-
+app.onchange=e=>{if(e.target.id==='month'&&e.target.value){month=e.target.value;render()}if(e.target.id==='end'){end=e.target.value;render()}}
 async function updateQuote(){
- if(location.hostname==='127.0.0.1')return
+ if(local)return
  try{const r=await fetch('/api/rate');quote=r.ok?await r.json():null}catch{quote=null}
  if(b&&!modal.open)render()
 }
-updateQuote();setInterval(updateQuote,1800000)
-
+load();updateQuote();setInterval(updateQuote,1800000)
+window.addEventListener('focus',load)
+setInterval(()=>{if(!document.hidden&&!$('#price'))load()},60000)

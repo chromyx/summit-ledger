@@ -15,5 +15,10 @@
       "database_name": "summit-ledger",
       "database_id": "0e799073-302b-43de-9e9f-230d3a2e2f5a"
     }
-  ]
+  ],
+  "triggers": {
+    "crons": [
+      "0 22,23 10 * *"
+    ]
+  }
 }

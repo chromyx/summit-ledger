@@ -9,18 +9,14 @@ createServer(async(req,res)=>{
  try{
  if(req.headers.host!=='127.0.0.1:4192')throw Error()
  const path=req.url.split('?')[0]
- if(path==='/preview'){res.end(readFileSync('preview.json'));return} if(path==='/api'){
+ if(path==='/preview'){res.end(readFileSync('preview-v2.backup'));return} if(path==='/api'){
  const chunks=[];for await(const chunk of req)chunks.push(chunk)
  const response=await api(new Request('http://127.0.0.1:4192/api',{headers:req.headers,method:req.method,body:req.method==='POST'?Buffer.concat(chunks):undefined}),store)
  res.writeHead(response.status,Object.fromEntries(response.headers));res.end(await response.text());return
  }
- const types={'/':'text/html','/style.css':'text/css','/book.mjs':'text/javascript','/dashboard.mjs':'text/javascript'}
+ const types={'/':'text/html','/style.css':'text/css','/ledger.mjs':'text/javascript','/dashboard.mjs':'text/javascript'}
  if(!Object.hasOwn(types,path))throw Error()
  res.setHeader('Content-Type',types[path]+'; charset=utf-8');res.setHeader('Cache-Control','no-store')
  res.end(readFileSync('public'+(path==='/'?'/index.html':path)))
  }catch{res.writeHead(404);res.end()}
 }).listen(4192,'127.0.0.1',()=>console.log('http://127.0.0.1:4192'))
-
-
-
-
