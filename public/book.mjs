@@ -26,7 +26,7 @@ export function book(rows){
   if(k==='spend'){cash-=n;a.spend+=n}
   if(k==='travel'){travel-=n;a.travel+=n}
   if(k==='course'){reserve-=n;paid[type]=(paid[type]||0)+n}
-  if(k==='extra'){fund+=n;a.extra+=n}
+  if(k==='extra'){if(x.destination==='Travel'){travel+=n;a.trip+=n}else{fund+=n;a.extra+=n}}
   if(k==='move'){fund-=n;paid[note]=(paid[note]||0)+n}
   if(k==='close')closed.add(m)
   if(k==='task')done.has(note)?done.delete(note):done.add(note)
@@ -67,4 +67,5 @@ export function forecast(b,end,now=today().slice(0,7)){
  }
  return {base,stretch,count}
 }
+
 
