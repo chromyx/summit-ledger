@@ -7,7 +7,7 @@ const unlock=password=>call('/unlock',{method:'POST',headers:{Origin:base},body:
 assert.equal((await call('/api')).status,401)
 assert.equal((await call('/dashboard.mjs')).status,401)
 assert.equal((await call('/api/preview')).status,401)
-assert.equal((await unlock('wrong')).status,401)
+assert.equal((await unlock('wrong')).headers.get('location'),'/?retry=password')
 const res=await unlock(env.LEDGER_PASSWORD)
 assert.equal(res.status,303)
 const cookie=res.headers.get('set-cookie').split(';')[0]
@@ -18,5 +18,13 @@ assert.equal((await call('/api',{method:'POST',headers:{cookie,Origin:'https://o
 console.log('Access checks passed')
 const page=await call('/')
 assert.equal(page.headers.get('referrer-policy'),'same-origin')
-assert.equal((await call('/unlock',{method:'POST',headers:{Origin:'https://other.example'}})).status,403)
-assert.equal((await call('/unlock',{method:'POST',headers:{Origin:'null'}})).status,403)
+for(const Origin of ['https://other.example','null']){
+ const refused=await call('/unlock',{method:'POST',headers:{Origin},body:new URLSearchParams({password:env.LEDGER_PASSWORD})})
+ assert.equal(refused.status,303)
+ assert.equal(refused.headers.get('location'),'/?retry=form')
+ assert.equal(refused.headers.has('set-cookie'),false)
+}
+assert.equal((await call('/unlock')).headers.get('location'),'/')
+assert.match(await (await call('/?retry=password')).text(),/Incorrect password/)
+assert.match(await (await call('/?retry=form')).text(),/sign in again/)
+console.log('Retry checks passed')
