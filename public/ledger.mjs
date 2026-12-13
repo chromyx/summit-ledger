@@ -2,14 +2,14 @@ export const accounts=['BKT · ALL','Raiffeisen · ALL','Raiffeisen · EUR','Cas
 export const categories=['Food','Fuel','Phone','Motorcycle','Travel','Shopping','Education','Personal','Health','Other','Relocation']
 export const pay=['FREDI','Eda Dental','Other income']
 export const extras=['Bonus','Project','Asset sale','Family','Other extra']
-export const budgets={Fuel:4000,Phone:950,Motorcycle:450,Food:1500}
+export const budgets={Fuel:4000,Phone:950,Motorcycle:450}
 export const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Tirane'}).format(new Date())
 export const month=d=>d.slice(0,7)
 export const euro=a=>a.endsWith('EUR')
 export const round=x=>Math.round(x*100)/100
 export const value=(a,n,r)=>round(euro(a)?n*r:n)
 export const target=m=>m>='2027-01'&&m<'2028-03'?50000:0
-export const blank=()=>({income:0,pay:0,out:0,saved:0,locked:0,spent:{},travel:0,closed:false})
+export const blank=()=>({income:0,pay:0,out:0,saved:0,locked:0,spent:{},fromSpending:0,travelAdded:0,travel:0,closed:false})
 const valid=(ok,msg)=>{if(!ok)throw Error(msg)}
 const amount=(n,min=0)=>valid(Number.isFinite(n)&&n>=min&&n<=1e9&&round(n)===n,'Enter a valid amount with at most two decimal places.')
 export function ledger(rows){
@@ -19,7 +19,7 @@ export function ledger(rows){
  const {type,date,account,n,category}=x
  const a=b.months[month(date)]??=blank()
  const credit=(key,v)=>{b.wallet[key]=round((b.wallet[key]||0)+v);valid(b.wallet[key]>=0,'Insufficient money in '+key+'. Check the account or transfer first.')}
- const reserve=(v,t)=>{b.fund+=v;b.travel+=t;b.free-=v+t;a.saved+=v}
+ const reserve=(v,t)=>{b.fund+=v;b.travel+=t;b.free-=v+t;a.saved+=v;a.travelAdded=round(a.travelAdded+t)}
  if(type==='Opening'){
  b.rate=x.rate
  for(const key of accounts){credit(key,x.balances[key]);b.free+=value(key,x.balances[key],b.rate)}
@@ -33,7 +33,7 @@ export function ledger(rows){
  a.out+=v;a.spent[category]=round((a.spent[category]||0)+v)
  if(x.source==='Travel'){b.travel-=v;a.travel+=v}
  else if(x.source==='Austria')b.fund-=v
- else b.free-=v
+ else {b.free-=v;a.fromSpending=round(a.fromSpending+v)}
  }else if(type==='Transfer'){
  credit(account,-n);credit(x.to,x.received)
  b.free+=value(x.to,x.received,b.rate)-value(account,n,b.rate)
@@ -51,9 +51,15 @@ export function status(b,m){
  const a=b.months[m]||blank()
  const due=Math.max(0,round(target(m)-a.locked))
  const essentials=round(Object.entries(budgets).reduce((s,[k,v])=>s+Math.max(0,v-(a.spent[k]||0)),0))
- const buffer=Math.max(0,round(5100-(a.spent.Personal||0)))
- const hold=a.closed?0:round(essentials+buffer+due)
- return {a,due,essentials,buffer,hold,safe:Math.max(0,round(b.free-hold))}
+ const hold=a.closed?0:round(essentials+due)
+ const other=Object.entries(a.spent).reduce((sum,[k,v])=>sum+(!['Travel','Relocation'].includes(k)?v:0),0)
+ const estimate=Math.max(0,round(90000-50000-essentials-other))
+ return {a,due,essentials,hold,estimate,safe:Math.max(0,round(b.free-hold))}
+}
+export function leftover(b,m){
+ const {a}=status(b,m)
+ const net=round(a.income-a.saved-a.travelAdded-a.fromSpending)
+ return Math.max(0,Math.min(b.free,net))
 }
 export function forecast(b,now=today(),end='2028-03'){
  let base=b.fund,stretch=b.fund,count=0
