@@ -16,3 +16,7 @@ assert.deepEqual(await (await call('/api/preview',{headers:{cookie}})).json(),{n
 assert.equal((await call('/api',{headers:{cookie:cookie.slice(0,-4)+'foo='}})).status,401)
 assert.equal((await call('/api',{method:'POST',headers:{cookie,Origin:'https://other.example'}})).status,403)
 console.log('Access checks passed')
+const page=await call('/')
+assert.equal(page.headers.get('referrer-policy'),'same-origin')
+assert.equal((await call('/unlock',{method:'POST',headers:{Origin:'https://other.example'}})).status,403)
+assert.equal((await call('/unlock',{method:'POST',headers:{Origin:'null'}})).status,403)

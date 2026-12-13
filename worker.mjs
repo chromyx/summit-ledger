@@ -1,7 +1,7 @@
 import {api} from './api.mjs'
 import {quote} from './hosted/rate.js'
 const enc=new TextEncoder()
-const policy={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}
+const policy={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}
 function login(failed=false){
  return new Response(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>Unlock Summit</title>
  <style>body{font:16px system-ui;background:#eff5f1;display:grid;place-items:center;min-height:95vh;color:#123e36}form{padding:28px;background:white;border-radius:22px;width:min(320px,76vw)}input,button{display:block;padding:14px;margin:12px 0;width:100%;box-sizing:border-box;border-radius:10px;border:1px solid #bbb;font:inherit}button{background:#115949;color:white;cursor:pointer}</style>
