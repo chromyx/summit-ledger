@@ -20,7 +20,8 @@ export function validDate(date) {
 export function summarize(rows, month, opening = { all: 0, eur: 0 }) {
   const reversed = new Set(rows.filter(row => row.type === 'Reverse').map(row => row.ref))
   const months = {}
-  const blank = () => ({ income: 0, spent: 0, entries: [], extra: 0, closed: false, closeNote: '' })
+  const goals = {}
+  const blank = () => ({ income: 0, spent: 0, allowanceSpent: 0, entries: [], contributions: [], contributed: 0, extra: 0, closed: false, closeNote: '' })
   let rate = 90.1
 
   rows.forEach((row, index) => {
@@ -28,33 +29,47 @@ export function summarize(rows, month, opening = { all: 0, eur: 0 }) {
     if (row.type === 'Opening') rate = row.rate
     const key = row.date.slice(0, 7)
     const item = months[key] ??= blank()
+    if (row.type === 'Austria goal') goals[key] = row.n
+    if (row.type === 'Austria contribution' || (row.type === 'Auto lock' && key >= SAVINGS_START)) {
+      item.contributed = round(item.contributed + row.n)
+      if (row.type === 'Austria contribution') item.contributions.push({ ...row, id: index + 1, currency: 'ALL' })
+    }
     if (row.type === 'Month close' || row.type === 'Close') {
       item.closed = true
       item.closeNote = row.note
-      if (row.type === 'Month close') item.extra = row.extra
+      if (row.type === 'Month close') {
+        item.extra = row.extra
+        item.closedGoal = row.goal
+      }
     }
     const income = row.type === 'Income' || row.type === 'Extra'
-    const expense = row.type === 'Expense' && row.source !== 'Austria'
+    const expense = row.type === 'Expense'
     if (!income && !expense) return
     const currency = row.currency ?? (row.account?.endsWith('EUR') ? 'EUR' : 'ALL')
     const all = row.all ?? round(row.n * (currency === 'EUR' ? rate : 1))
     if (income) item.income = round(item.income + all)
-    if (expense) item.spent = round(item.spent + all)
+    if (expense) {
+      item.spent = round(item.spent + all)
+      if (row.source !== 'Austria') item.allowanceSpent = round(item.allowanceSpent + all)
+    }
     item.entries.push({ ...row, type: income ? 'Income' : 'Expense', id: index + 1, currency, all })
   })
 
   let lockedAll = opening.all
-  for (const [key, item] of Object.entries(months)) {
-    lockedAll = round(lockedAll + Math.min(item.income, lockFor(key)) + item.extra)
+  for (const item of Object.values(months)) {
+    lockedAll = round(lockedAll + item.contributed + item.extra)
   }
   const item = months[month] ?? blank()
-  const target = lockFor(month)
-  const locked = Math.min(item.income, target)
-  const planned = EXPECTED_INCOME - target
+  const goalMonth = Object.keys(goals).sort().findLast(key => key <= month)
+  const target = item.closedGoal ?? goals[goalMonth] ?? lockFor(month)
+  const locked = round(item.contributed + item.extra)
+  const reserved = item.closed ? 0 : Math.max(0, Math.min(item.income, target) - locked)
+  const planned = Math.max(0, EXPECTED_INCOME - Math.max(target, locked))
+  const unspent = round(item.income - locked - item.allowanceSpent)
   return {
-    ...item, target, locked, planned, lockedAll, lockedEur: opening.eur,
-    available: round(item.income - locked - item.spent - item.extra),
-    plannedLeft: round(planned - item.spent),
+    ...item, target, locked, reserved, planned, unspent, lockedAll, lockedEur: opening.eur,
+    available: round(unspent - reserved),
+    plannedLeft: round(planned - item.allowanceSpent),
     entries: item.entries.sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
   }
 }
@@ -77,12 +92,16 @@ export function validate(rows, entry, now = today()) {
   assert(!summary.closed, 'This month is closed.')
   if (type === 'Month close') {
     assert(month < now.slice(0, 7) && date === monthEnd(month), 'Close the month after it ends.')
-    assert(validAmount(entry.extra, 0) && entry.extra <= Math.max(0, summary.available), 'Use up to the amount left this month for extra Austria savings.')
-    return { date, type, note, extra: entry.extra }
+    assert(validAmount(entry.extra, 0) && entry.extra <= Math.max(0, summary.unspent), 'Use up to the amount left this month for extra Austria savings.')
+    return { date, type, note, extra: entry.extra, goal: summary.target }
   }
   if (type === 'Reverse') {
-    assert(Number.isInteger(entry.ref) && summary.entries.some(row => row.id === entry.ref), 'Choose an active entry from this month.')
+    assert(Number.isInteger(entry.ref) && [...summary.entries, ...summary.contributions].some(row => row.id === entry.ref), 'Choose an active entry from this month.')
     return { date, type, note, ref: entry.ref }
+  }
+  if (type === 'Austria goal' || type === 'Austria contribution') {
+    assert(validAmount(entry.n, type === 'Austria goal' ? 0 : 0.01), 'Enter a valid amount in ALL.')
+    return { date, type, note, n: entry.n }
   }
   assert(type === 'Expense' || type === 'Income', 'Choose income or expense.')
   assert((type === 'Expense' ? CATEGORIES : INCOME_SOURCES).includes(entry.category), 'Choose a category.')

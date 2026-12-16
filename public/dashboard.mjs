@@ -42,7 +42,7 @@ async function request(entry) {
 function render() {
   const value = summarize(rows, month, opening ?? undefined)
   const currentMonth = today().slice(0, 7)
-  const percent = Math.min(100, Math.round(100 * value.spent / value.planned))
+  const percent = Math.min(100, Math.round(100 * value.allowanceSpent / (value.planned || 1)))
   const readOnly = value.closed
   const entryRows = value.entries.map(entry => `
     <li class="entry">
@@ -55,6 +55,10 @@ function render() {
       </div>
       ${readOnly ? '' : '<button class="correct quiet" data-act="correct" data-ref="' + entry.id + '" aria-label="Correct ' + esc(entry.note || entry.category) + '">···</button>'}
     </li>`).join('')
+  const savingsRows = value.contributions.toReversed().map(entry => `
+    <div class="stat"><span>${esc(entry.note || entry.date)}</span><strong>${fmt(entry.n)}</strong>
+      ${readOnly ? '' : '<button class="correct quiet" data-act="correct" data-ref="' + entry.id + '" aria-label="Correct Austria contribution">···</button>'}
+    </div>`).join('')
   const closeStatus = readOnly
     ? `<p>Month closed${value.extra ? ' · ' + fmt(value.extra) + ' added to Austria' : ''}</p>${value.closeNote ? '<p class="close-note">' + esc(value.closeNote) + '</p>' : ''}`
     : month < currentMonth ? '<button class="quiet" data-act="close">Close month →</button>' : '<p>Close the month from the 1st of next month.</p>'
@@ -72,9 +76,9 @@ function render() {
           <h2 id="allowance-title">${value.available < 0 ? 'Spent ahead of income' : 'Available to spend'}</h2>
           <div class="hero-amount">${money.format(Math.abs(value.available))} <span>ALL</span></div>
           <div class="meter" aria-hidden="true"><span style="width:${percent}%"></span></div>
-          <div class="meter-info"><span>${fmt(value.spent)} spent</span>
+          <div class="meter-info"><span>${fmt(value.allowanceSpent)} spent</span>
             <span>${fmt(Math.abs(value.plannedLeft))} ${value.plannedLeft < 0 ? 'over plan' : 'left in plan'}</span></div>
-          <p>Planned allowance ${fmt(value.planned)} after both paychecks.</p>
+          <p>Planned allowance ${fmt(value.planned)} after both paychecks.${value.reserved ? ' ' + fmt(value.reserved) + ' reserved for Austria.' : ''}</p>
         </section>
         <div class="actions" aria-label="Log a transaction">
           <button class="primary" data-act="expense" ${readOnly ? 'disabled' : ''}>${icons.plus} Add expense</button>
@@ -91,7 +95,10 @@ function render() {
           <div class="panel-head"><h2 id="austria-title">Austria savings</h2><span class="lock-icon">${icons.lock}</span></div>
           <div class="balances"><strong>${fmt(value.lockedAll)}</strong><strong>${fmt(value.lockedEur, 'EUR')}</strong></div>
           ${opening ? '' : '<p class="form-tip">Starting balance awaits setup.</p>'}
-          <div class="stat"><span>Monthly lock</span><strong>${value.target ? fmt(value.locked) + ' / ' + fmt(value.target) : 'Starts Jan 2027'}</strong></div>
+          <div class="stat"><span>Contributed this month</span><strong>${fmt(value.locked)}</strong></div>
+          <div class="stat"><span>Monthly goal</span><strong>${value.target ? fmt(value.target) : 'None set'}</strong></div>
+          ${readOnly ? '' : '<div class="savings-actions"><button data-act="goal">Edit goal</button><button data-act="contribute">Log contribution</button></div>'}
+          ${savingsRows ? '<details class="savings-history"><summary>Contributions</summary>' + savingsRows + '</details>' : ''}
         </section>
         <section class="paper month-summary" aria-labelledby="month-title">
           <div class="panel-head"><h2 id="month-title">Month summary</h2></div>
@@ -110,10 +117,13 @@ function openForm(action, id) {
   const expense = action === 'expense' || action === 'scan'
   const income = action === 'income'
   const close = action === 'close'
-  const correction = value.entries.find(entry => entry.id === id)
-  const title = expense ? 'Add expense' : income ? 'Add income' : close ? 'Close ' + monthTitle(month) : 'Reverse entry'
+  const goal = action === 'goal'
+  const contribute = action === 'contribute'
+  const correction = [...value.entries, ...value.contributions].find(entry => entry.id === id)
+  const title = expense ? 'Add expense' : income ? 'Add income' : close ? 'Close ' + monthTitle(month)
+    : goal ? 'Monthly Austria goal' : contribute ? 'Log Austria contribution' : 'Reverse entry'
   const defaultDate = month < today().slice(0, 7) ? monthEnd(month) : today()
-  const lastAvailable = Math.max(0, value.available)
+  const lastAvailable = Math.max(0, value.unspent)
   const scanFields = expense ? `
     <div class="scan-tools">
       <button type="button" id="pick-receipt">${icons.scan} Choose receipt photo</button>
@@ -139,17 +149,22 @@ function openForm(action, id) {
     <div class="stat"><span>Austria this month</span><strong>${fmt(value.locked)}</strong></div>
     <div class="stat"><span>${value.available < 0 ? 'Overspent' : 'Left to decide'}</span><strong>${fmt(Math.abs(value.available))}</strong></div>
     ${value.locked < value.target ? '<p class="form-tip">Austria contribution is ' + fmt(value.target - value.locked) + ' below the monthly goal.</p>' : ''}
-    ${lastAvailable ? '<label>Extra to Austria (optional)<input name="extra" type="number" min="0" max="' + lastAvailable + '" step="0.01" inputmode="decimal" placeholder="0 ALL"></label>' : ''}
+    ${lastAvailable ? '<label>Extra sent to Austria (optional)<input name="extra" type="number" min="0" max="' + lastAvailable + '" step="0.01" inputmode="decimal" placeholder="0 ALL"></label>' : ''}
     <p class="form-tip">Closing freezes your entries for this month.</p>`
+  const savingsFields = `
+    <label>Amount in ALL<input name="n" type="number" min="${goal ? 0 : 0.01}" max="1000000000" step="0.01" inputmode="decimal" value="${goal ? value.target : ''}" placeholder="0.00" required autofocus></label>
+    ${goal ? '<p class="form-tip">Applies from ' + monthTitle(month) + ' onward. Enter 0 to pause the goal.</p>'
+      : '<label>Date sent<input name="date" type="date" min="' + OPENING_MONTH + '-01" max="' + today() + '" value="' + defaultDate + '" required></label>'}`
 
   modal.innerHTML = `<form>
     <div class="panel-head"><h2 id="form-title">${title}</h2><button type="button" id="cancel" class="quiet" aria-label="Cancel">×</button></div>
-    ${expense || income ? scanFields + transaction : close ? closeFields : '<p>Reverse ' + esc(correction?.note || correction?.category) + ' · ' + fmt(correction?.n ?? 0, correction?.currency) + '?</p>'}
-    <label>${close ? 'Note (optional)' : correction ? 'Reason (optional)' : 'Description (optional)'}
+    ${expense || income ? scanFields + transaction : close ? closeFields : goal || contribute ? savingsFields : '<p>Reverse ' + esc(correction?.note || correction?.category || 'Austria contribution') + ' · ' + fmt(correction?.n ?? 0, correction?.currency) + '?</p>'}
+    ${goal ? '' : `<label>${close || contribute ? 'Note (optional)' : correction ? 'Reason (optional)' : 'Description (optional)'}
       <input name="note" maxlength="160" placeholder="${close ? 'e.g. Keeping the rest for travel' : expense ? 'e.g. Groceries' : ''}">
-    </label>
+    </label>`}
     <p id="form-error" role="alert"></p>
-    <button class="primary save" type="submit">${close ? 'Close month' : correction ? 'Confirm reversal' : expense ? 'Save expense' : 'Save income'}</button>
+    <button class="primary save" type="submit">${close ? 'Close month' : correction ? 'Confirm reversal' : expense ? 'Save expense'
+      : goal ? 'Save goal' : contribute ? 'Save contribution' : 'Save income'}</button>
   </form>`
 
   const form = modal.querySelector('form')
@@ -220,9 +235,10 @@ function openForm(action, id) {
   form.onsubmit = async event => {
     event.preventDefault()
     if (saving || button.disabled) return
-    const note = fields.note.value.trim()
+    const note = fields.note?.value.trim() ?? ''
     const entry = close ? { type: 'Month close', date: monthEnd(month), extra: Number(fields.extra?.value || 0), note }
       : correction ? { type: 'Reverse', date: correction.date, ref: id, note }
+      : goal || contribute ? { type: goal ? 'Austria goal' : 'Austria contribution', date: goal ? defaultDate : fields.date.value, n: Number(fields.n.value), note }
       : { type: income ? 'Income' : 'Expense', date: fields.date.value, category: fields.category.value,
           n: Number(fields.n.value), currency: fields.currency.value, all: Number(fields.all.value), note }
     saving = button.disabled = true
