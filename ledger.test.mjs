@@ -173,3 +173,26 @@ test('an end-of-day count updates spendable balances and preserves transactions 
   assert.equal(result.spent, 50)
   assert.equal(result.entries.length, 4)
 })
+
+test('adding or removing available money changes only that amount and is listed with a sign', () => {
+  const opening = { all: 5_000, eur: 100, spendingAll: 10_000, spendingEur: 50 }
+  const rows = []
+  const add = entry => rows.push(validate(rows, entry, payday, opening))
+  add(make('Expense', 1_000, 'Food'))
+  add({ date: payday, type: 'Adjustment', note: 'Cash found', currency: 'ALL', direction: 'add', n: 2_500 })
+  add({ date: payday, type: 'Adjustment', note: '', currency: 'EUR', direction: 'remove', n: 20, all: 1_780 })
+  assert.throws(() => validate(rows, { date: payday, type: 'Adjustment', note: '', currency: 'EUR', direction: 'remove', n: 31, all: 2_759 }, payday, opening), /more than your available EUR/)
+  let result = summarize(rows, '2027-01', opening)
+  assert.equal(result.spendingAll, 11_500)
+  assert.equal(result.spendingEur, 30)
+  assert.equal(result.adjusted, 720)
+  assert.equal(result.available, -280)
+  assert.equal(result.spent, 1_000)
+  assert.deepEqual(spendingByCategory(result.entries), [['Food', 1_000]])
+  assert.deepEqual(result.entries.map(row => row.type), ['Adjustment', 'Adjustment', 'Expense'])
+  add({ date: payday, type: 'Reverse', note: '', ref: 2 })
+  result = summarize(rows, '2027-01', opening)
+  assert.equal(result.spendingAll, 9_000)
+  add({ date: payday, type: 'Balance count', note: '', spendingAll: 9_500, spendingEur: 30 })
+  assert.deepEqual(summarize(rows, '2027-01', opening).entries[0].change, { ALL: 500, EUR: 0 })
+})
