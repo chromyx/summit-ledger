@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f5ef">
+  <title>Summit · Monthly ledger</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="shell">
+    <a href="/" class="brand"><span aria-hidden="true">▲</span> Summit</a>
+    <form id="logout" action="/logout" method="post" hidden><button class="quiet">Lock app</button></form>
+  </header>
+  <main id="app" class="shell"><p role="status">Loading your ledger…</p></main>
+  <dialog id="modal" aria-labelledby="form-title"></dialog>
+  <div id="announcement" class="sr-only" role="status"></div>
+  <script type="module" src="/dashboard.mjs"></script>
+</body>
+</html>
