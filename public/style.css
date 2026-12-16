@@ -665,15 +665,11 @@ dialog label { display: grid; gap: 6px; font-size: .87rem; font-weight: 650 }
 }
 
 /* Manual fund allocations */
-.fund-overview .panel-head button { padding: 8px 12px }
+.cash-box button { width: 100%; margin-top: 8px; padding: 8px; color: var(--green) }
 .fund-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
 .fund-grid > * { display: grid; gap: 6px; padding: 12px; background: #edf2e9; color: inherit; border-radius: 11px; text-decoration: none }
 .fund-grid a:hover { background: #e1ecd9 }
 .fund-grid span { color: var(--muted); font-size: .88rem }
-.split-fields { display: grid; gap: 9px; border: 1px solid var(--border); border-radius: 11px; padding: 11px }
-.split-fields summary { cursor: pointer; font-weight: 650 }
-.split-fields[open] .form-row { margin-top: 9px }
-.split-fields button { font-size: .85rem; width: 100% }
 @media (max-width: 859px) {
   .fund-overview { order: 3 }
   .activity { order: 4 }
