@@ -10,7 +10,7 @@ const summary = (rows, month) => summarize(rows, month, opening)
 const payday = '2027-01-11'
 const make = (type, n, category, date = payday) => ({ type, n, category, date, currency: 'ALL', note: '' })
 
-test('allowance reserves the goal while only recorded contributions grow savings', () => {
+test('the monthly goal guides savings and the allowance reflects actual contributions', () => {
   const rows = []
   const post = entry => rows.push(validate(rows, entry, payday))
   assert.equal(summary(rows, '2027-01').lockedAll, 125_000)
@@ -18,8 +18,8 @@ test('allowance reserves the goal while only recorded contributions grow savings
   post(make('Expense', 3_000, 'Travel'))
   assert.equal(summary(rows, '2027-01').available, -3_000)
   post(make('Income', 40_000, 'FREDI'))
-  assert.equal(summary(rows, '2027-01').reserved, 40_000)
-  assert.equal(summary(rows, '2027-01').available, -3_000)
+  assert.equal(summary(rows, '2027-01').target, 50_000)
+  assert.equal(summary(rows, '2027-01').available, 37_000)
   post(make('Income', 50_000, 'Eda Dental'))
   post({ ...make('Expense', 10, 'Food'), currency: 'EUR', all: 955.12 })
   assert.equal(summary(rows, '2027-01').lockedAll, 125_000)
@@ -50,11 +50,11 @@ test('close requires a finished month and only saves the chosen amount', () => {
 test('goals carry forward and correcting an open contribution updates the savings balance', () => {
   const rows = [make('Income', 90_000, 'Other income')]
   rows.push(validate(rows, make('Austria goal', 30_000), payday))
-  assert.equal(summary(rows, '2027-01').available, 60_000)
+  assert.equal(summary(rows, '2027-01').available, 90_000)
   assert.equal(summary(rows, '2027-02').target, 30_000)
   assert.equal(summary(rows, '2026-12').target, 0)
   rows.push(validate(rows, make('Austria contribution', 10_000), payday))
-  assert.equal(summary(rows, '2027-01').reserved, 20_000)
+  assert.equal(summary(rows, '2027-01').available, 80_000)
   rows.push(validate(rows, { date: payday, type: 'Reverse', ref: 3, note: '' }, payday))
   assert.equal(summary(rows, '2027-01').lockedAll, 125_000)
   const feb = '2027-02-01'
@@ -62,7 +62,7 @@ test('goals carry forward and correcting an open contribution updates the saving
   assert.equal(summary(rows, '2027-03').target, 0)
 })
 
-test('bonuses increase available spending without changing income or the Austria reserve', () => {
+test('bonuses increase available spending without changing income or the Austria goal', () => {
   const rows = [
     make('Income', 40_000, 'FREDI'),
     { date: payday, type: 'Extra', account: 'Cash · ALL', category: 'Family', n: 500 }
@@ -72,9 +72,37 @@ test('bonuses increase available spending without changing income or the Austria
   const result = summary(rows, '2027-01')
   assert.equal(result.income, 40_000)
   assert.equal(result.bonuses, 1_390)
-  assert.equal(result.reserved, 40_000)
-  assert.equal(result.available, 1_390)
+  assert.equal(result.target, 50_000)
+  assert.equal(result.available, 41_390)
   assert.equal(result.entries[0].type, 'Extra')
+})
+
+test('a payday split funds both balances in one entry and only the rest becomes available', () => {
+  const balances = { all: 50_000, eur: 120, spendingAll: 1_000, spendingEur: 15 }
+  const receipt = make('Income', 50_000, 'Eda Dental')
+  const rows = [validate([], { ...receipt, split: { austria: 30_000, travel: 10_000 } }, payday, balances)]
+  const result = summarize(rows, '2027-01', balances)
+  assert.equal(result.income, 50_000)
+  assert.equal(result.available, 10_000)
+  assert.equal(result.spendingAll, 11_000)
+  assert.equal(result.lockedAll, 80_000)
+  assert.equal(result.travel.ALL, 10_000)
+  assert.throws(() => validate([], { ...receipt, split: { austria: 48_000, travel: 5_000 } }, payday, balances), /larger/)
+})
+
+test('a Travel expense uses the allocated currency without reducing available cash twice', () => {
+  const balances = { all: 50_000, eur: 120, spendingAll: 1_000, spendingEur: 100 }
+  const rows = [validate([], { ...make('Fund split', 0), currency: 'EUR', split: { austria: 10, travel: 50 }, all: 5_340 }, payday, balances)]
+  const ticket = { ...make('Expense', 20, 'Travel'), currency: 'EUR', all: 1_780, fromTravel: true }
+  rows.push(validate(rows, ticket, payday, balances))
+  const result = summarize(rows, '2027-01', balances)
+  assert.equal(result.spendingEur, 40)
+  assert.equal(result.lockedEur, 130)
+  assert.equal(result.spent, 1_780)
+  assert.equal(result.allowanceSpent, 0)
+  assert.equal(summarize(rows, '2027-02', balances).travel.EUR, 30)
+  assert.throws(() => validate(rows, { ...ticket, n: 31 }, payday, balances), /more than your Travel\/Fun balance/)
+  assert.throws(() => validate(rows, { type: 'Reverse', ref: 1, date: payday, note: '' }, payday, balances), /expenses paid from this Travel/)
 })
 
 test('spendable euros have their own balance and a dated rate separate from Austria', () => {
