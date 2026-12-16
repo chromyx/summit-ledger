@@ -1,7 +1,6 @@
-import {api,sync} from './api.mjs'
-import {quote} from './hosted/rate.js'
+import {api,parseOpening} from './api.mjs'
 const enc=new TextEncoder()
-const policy={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}
+const policy={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}
 function login(failed=''){
  return new Response(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>Unlock Summit</title>
  <style>body{font:16px system-ui;background:#eff5f1;display:grid;place-items:center;min-height:95vh;color:#123e36}form{padding:28px;background:white;border-radius:22px;width:min(320px,76vw)}input,button{display:block;padding:14px;margin:12px 0;width:100%;box-sizing:border-box;border-radius:10px;border:1px solid #bbb;font:inherit}button{background:#115949;color:white;cursor:pointer}</style>
@@ -14,7 +13,7 @@ const redirect=value=>new Response(null,{status:303,headers:{...policy,Location:
 const database=env=>({
  all:async()=> (await env.DB.prepare('SELECT body FROM entries ORDER BY seq').all()).results.map(r=>JSON.parse(r.body)),
  append:async(i,s)=>(await env.DB.prepare('INSERT OR IGNORE INTO entries VALUES(?,?)').bind(i,s).run()).meta.changes})
-export default {async scheduled(_event,env){await sync(database(env))},async fetch(req,env){
+export default {async fetch(req,env){
  const u=new URL(req.url),path=u.pathname
  if(!env.LEDGER_PASSWORD||env.LEDGER_PASSWORD.length<20)return new Response('Setup pending',{status:503})
  const post=req.method==='POST'
@@ -33,9 +32,7 @@ export default {async scheduled(_event,env){await sync(database(env))},async fet
  if(post&&path==='/logout')return redirect('')
  const match=req.headers.get('Cookie')?.match(/(?:^|; *)__Host-summit=(\d{13})\.([a-zA-Z0-9+/]{43}=)(?:;|$)/)
  if(!match||+match[1]<=Date.now()||!equal(await sign(match[1]),Uint8Array.from(atob(match[2]),c=>c.charCodeAt(0))))return path==='/'?login(u.searchParams.get('retry')):new Response(null,{status:401,headers:policy})
- if(path==='/api')return api(req,database(env))
- if(path==='/api/preview')return Response.json(env.OPENING?JSON.parse(env.OPENING):null,{headers:policy})
- if(path==='/api/rate')return quote()
+ if(path==='/api')return api(req,database(env),parseOpening(env.SUMMIT_OPENING))
  const asset=await env.ASSETS.fetch(req)
  const response=new Response(asset.body,asset)
  for(const [k,v] of Object.entries(policy))response.headers.set(k,v)

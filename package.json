@@ -1,0 +1,16 @@
+{
+  "name": "summit-simple",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env.opening local.mjs",
+    "test": "node --test",
+    "prepare": "node prepare-ocr.mjs"
+  },
+  "dependencies": {
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/sqi": "1.0.0",
+    "tesseract.js": "6.0.1",
+    "tesseract.js-core": "6.0.0"
+  }
+}

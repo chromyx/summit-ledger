@@ -1,109 +1,93 @@
-export const accounts=['BKT · ALL','Raiffeisen · ALL','Raiffeisen · EUR','Cash · ALL','Cash · EUR']
-export const categories=['Food','Fuel','Phone','Motorcycle','Travel','Shopping','Education','Personal','Health','Other','Relocation']
-export const pay=['FREDI','Eda Dental','Other income']
-export const extras=['Bonus','Project','Asset sale','Family','Other extra']
-export const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Tirane'}).format(new Date())
-export const month=d=>d.slice(0,7)
-export const euro=a=>a.endsWith('EUR')
-export const round=x=>Math.round(x*100)/100
-export const value=(a,n,r)=>round(euro(a)?n*r:n)
-export const target=m=>m>='2027-01'&&m<'2028-03'?50000:0
-export const blank=()=>({income:0,pay:0,out:0,saved:0,locked:0,spent:{},fromSpending:0,travelAdded:0,travel:0,closed:false})
-const valid=(ok,msg)=>{if(!ok)throw Error(msg)}
-const amount=(n,min=0)=>valid(Number.isFinite(n)&&n>=min&&n<=1e9&&round(n)===n,'Enter a valid amount with at most two decimal places.')
-export function ledger(rows){
- const b={wallet:{},months:{},fund:0,travel:0,free:0,rate:90.1,voided:new Set(rows.filter(x=>x.type==='Reverse').map(x=>x.ref))}
- for(const [i,x] of rows.entries()){
- if(b.voided.has(i+1))continue
- const {type,date,account,n,category}=x
- const a=b.months[month(date)]??=blank()
- const credit=(key,v)=>{b.wallet[key]=round((b.wallet[key]||0)+v);valid(b.wallet[key]>=0,'Insufficient money in '+key+'. Check the account or transfer first.')}
- const reserve=(v,t)=>{b.fund+=v;b.travel+=t;b.free-=v+t;a.saved+=v;a.travelAdded=round(a.travelAdded+t)}
- if(type==='Opening'){
- b.rate=x.rate
- for(const key of accounts){credit(key,x.balances[key]);b.free+=value(key,x.balances[key],b.rate)}
- b.fund=x.austria;b.travel=x.travel;b.free-=x.austria+x.travel
- }else if(type==='Income'||type==='Extra'){
- credit(account,n);const v=value(account,n,b.rate);b.free+=v;a.income+=v
- if(type==='Income')a.pay+=v
- else reserve(x.austria,x.travel)
- }else if(type==='Expense'){
- credit(account,-n);const v=value(account,n,b.rate)
- a.out+=v;a.spent[category]=round((a.spent[category]||0)+v)
- if(x.source==='Travel'){b.travel-=v;a.travel+=v}
- else if(x.source==='Austria')b.fund-=v
- else {b.free-=v;a.fromSpending=round(a.fromSpending+v)}
- }else if(type==='Travel to spending'){b.travel-=n;b.free+=n;a.returned=round((a.returned||0)+n)
- }else if(type==='Transfer'){
- credit(account,-n);credit(x.to,x.received)
- b.free+=value(x.to,x.received,b.rate)-value(account,n,b.rate)
- }else if(type==='Allocate'||type==='Close'){
- reserve(x.austria,x.travel)
- if(type==='Close')a.closed=true
- }else if(type==='Auto lock'){reserve(n,0);a.locked+=n}
- for(const k of ['fund','travel','free']){b[k]=round(b[k]);valid(b[k]>=0,'This would overdraw '+({free:'spending money',fund:'Austria',travel:'travel'})[k]+'. Check your allocation.')}
- for(const k of ['income','pay','out','saved','locked','travel'])a[k]=round(a[k])
- }
- b.total=round(b.fund+b.travel+b.free)
- return b
+export const OPENING_MONTH = '2026-12'
+export const SAVINGS_START = '2027-01'
+export const MONTHLY_LOCK = 50_000
+export const PAYCHECKS = { 'Eda Dental': 50_000, FREDI: 40_000 }
+export const EXPECTED_INCOME = Object.values(PAYCHECKS).reduce((sum, pay) => sum + pay, 0)
+export const CATEGORIES = ['Food', 'Fuel', 'Motorcycle', 'Phone', 'Travel', 'Shopping', 'Health', 'Education', 'Other']
+export const INCOME_SOURCES = [...Object.keys(PAYCHECKS), 'Other income']
+
+export const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Tirane' }).format(new Date())
+export const round = value => Math.round(value * 100) / 100
+export const lockFor = month => month >= SAVINGS_START ? MONTHLY_LOCK : 0
+export const monthEnd = month => new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 0)).toISOString().slice(0, 10)
+
+export function validDate(date) {
+  if (typeof date !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(date)) return false
+  const value = new Date(date)
+  return Number.isFinite(+value) && value.toISOString().slice(0, 10) === date
 }
-export function status(b,m){
- const a=b.months[m]||blank()
- const due=Math.max(0,round(target(m)-a.locked))
- const hold=a.closed?0:due
- const other=Object.entries(a.spent).reduce((sum,[k,v])=>sum+(!['Travel','Relocation'].includes(k)?v:0),0)
- const estimate=Math.max(0,round(90000-50000-other))
- return {a,due,hold,estimate,safe:Math.max(0,round(b.free-hold))}
+
+export function summarize(rows, month, opening = { all: 0, eur: 0 }) {
+  const reversed = new Set(rows.filter(row => row.type === 'Reverse').map(row => row.ref))
+  const months = {}
+  const blank = () => ({ income: 0, spent: 0, entries: [], extra: 0, closed: false, closeNote: '' })
+  let rate = 90.1
+
+  rows.forEach((row, index) => {
+    if (reversed.has(index + 1)) return
+    if (row.type === 'Opening') rate = row.rate
+    const key = row.date.slice(0, 7)
+    const item = months[key] ??= blank()
+    if (row.type === 'Month close' || row.type === 'Close') {
+      item.closed = true
+      item.closeNote = row.note
+      if (row.type === 'Month close') item.extra = row.extra
+    }
+    const income = row.type === 'Income' || row.type === 'Extra'
+    const expense = row.type === 'Expense' && row.source !== 'Austria'
+    if (!income && !expense) return
+    const currency = row.currency ?? (row.account?.endsWith('EUR') ? 'EUR' : 'ALL')
+    const all = row.all ?? round(row.n * (currency === 'EUR' ? rate : 1))
+    if (income) item.income = round(item.income + all)
+    if (expense) item.spent = round(item.spent + all)
+    item.entries.push({ ...row, type: income ? 'Income' : 'Expense', id: index + 1, currency, all })
+  })
+
+  let lockedAll = opening.all
+  for (const [key, item] of Object.entries(months)) {
+    lockedAll = round(lockedAll + Math.min(item.income, lockFor(key)) + item.extra)
+  }
+  const item = months[month] ?? blank()
+  const target = lockFor(month)
+  const locked = Math.min(item.income, target)
+  const planned = EXPECTED_INCOME - target
+  return {
+    ...item, target, locked, planned, lockedAll, lockedEur: opening.eur,
+    available: round(item.income - locked - item.spent - item.extra),
+    plannedLeft: round(planned - item.spent),
+    entries: item.entries.sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
+  }
 }
-export function leftover(b,m){
- const {a}=status(b,m)
- const net=round(a.income-a.saved-a.travelAdded-a.fromSpending)
- return Math.max(0,Math.min(b.free,net))
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
 }
-export function forecast(b,now=today(),end='2028-03'){
- let base=b.fund,stretch=b.fund,count=0
- for(let i=0;i<20;i++){
- const m=new Date(Date.UTC(2027,i,1)).toISOString().slice(0,7)
- if(m>=end||m<month(now)||b.months[m]?.closed)continue
- const a=b.months[m]||blank()
- const left=Math.max(0,50000-a.locked)
- base+=left;stretch+=left+Math.max(0,15000-Math.max(0,a.saved-a.locked));count++
- }
- return {base,stretch,count}
+
+function validAmount(value, minimum = 0.01) {
+  return Number.isFinite(value) && value >= minimum && value <= 1e9 && round(value) === value
 }
-export function pending(b,now=today()){
- const m=month(now),{a,due}=status(b,m)
- if(now.slice(-2)<'11'||!due||a.closed)return 0
- return Math.max(0,round(Math.min(due,b.free,a.pay-a.locked)))
-}
-export function validate(rows,x,now=today()){
- const b=ledger(rows),{date,type,account,n,category}=x
- valid(typeof date==='string'&&/^\d{4}-\d\d-\d\d$/.test(date)&&date>=(rows[0]?.date||'2026-12-01')&&date<=now&&new Date(date).toISOString().slice(0,10)===date,'Choose a date from the opening count through today.')
- const m=month(date),{a,due}=status(b,m)
- valid(!a.closed,'That month is closed.')
- valid(typeof x.note==='string'&&x.note.length<=160,'Keep the note under 160 characters.')
- valid(['Opening','Income','Extra','Expense','Transfer','Allocate','Close','Reverse','Travel to spending'].includes(type),'Invalid entry.')
- valid((rows.length===0)===(type==='Opening'),'Check your opening count first.')
- if(['Opening','Extra','Allocate','Close'].includes(type)){amount(x.austria);amount(x.travel)}
- if(type==='Opening'){
- amount(x.rate,1);valid(x.rate<1000,'Check the rate.')
- for(const k of accounts)amount(x.balances[k])
- }
- if(['Income','Expense','Transfer','Extra'].includes(type)){
- valid(accounts.includes(account),'Choose an account.');amount(n,.01)
- }
- if(type==='Income')valid(pay.includes(category),'Choose an income source.')
- if(type==='Extra')valid(extras.includes(category)&&round(x.austria+x.travel)<=value(account,n,b.rate),'Split only the extra amount you received.')
- if(type==='Expense')valid(categories.includes(category)&&(['Spending','Travel'].includes(x.source)||x.source==='Austria'&&category==='Relocation'),'Austria funds are for relocation only.')
- if(type==='Transfer'){valid(accounts.includes(x.to)&&x.to!==account,'Choose a different account.');amount(x.received,.01);valid(euro(account)!==euro(x.to)||n===x.received,'Same-currency transfers must balance.')}
- if(type==='Travel to spending')amount(n,.01)
- if(type==='Allocate')valid(x.austria+x.travel>0,'Enter an allocation.')
- if(type==='Close')valid((m<month(now)||new Date(Date.parse(date)+86400000).toISOString().slice(0,7)!==m)&&(!due||x.acceptShort===true),'Close at month end and acknowledge any shortfall.')
- if(type==='Reverse'){
- const old=rows[x.ref-1]
- valid(Number.isInteger(x.ref)&&old&&['Income','Expense','Extra','Transfer','Allocate','Travel to spending'].includes(old.type)&&!b.voided.has(x.ref)&&!b.months[month(old.date)].closed&&x.note.trim(),'Select an open entry and give a reason.')
- }
- const next=ledger([...rows,x])
- if(type==='Reverse')for(const item of Object.values(next.months))valid(item.pay>=item.locked,'That salary already funds a lock.')
- return next
+
+export function validate(rows, entry, now = today()) {
+  assert(entry && typeof entry === 'object', 'Enter an entry.')
+  const { date, type, note } = entry
+  assert(validDate(date) && date >= OPENING_MONTH + '-01' && date <= now, 'Choose a date from December 2026 through today.')
+  assert(typeof note === 'string' && note.length <= 160, 'Keep the note to 160 characters.')
+  const month = date.slice(0, 7)
+  const summary = summarize(rows, month)
+  assert(!summary.closed, 'This month is closed.')
+  if (type === 'Month close') {
+    assert(month < now.slice(0, 7) && date === monthEnd(month), 'Close the month after it ends.')
+    assert(validAmount(entry.extra, 0) && entry.extra <= Math.max(0, summary.available), 'Use up to the amount left this month for extra Austria savings.')
+    return { date, type, note, extra: entry.extra }
+  }
+  if (type === 'Reverse') {
+    assert(Number.isInteger(entry.ref) && summary.entries.some(row => row.id === entry.ref), 'Choose an active entry from this month.')
+    return { date, type, note, ref: entry.ref }
+  }
+  assert(type === 'Expense' || type === 'Income', 'Choose income or expense.')
+  assert((type === 'Expense' ? CATEGORIES : INCOME_SOURCES).includes(entry.category), 'Choose a category.')
+  assert(['ALL', 'EUR'].includes(entry.currency) && validAmount(entry.n), 'Enter a valid amount with up to two decimal places.')
+  const all = entry.currency === 'ALL' ? entry.n : entry.all
+  assert(validAmount(all), 'Enter the expense or income equivalent in ALL.')
+  return { date, type, note, n: entry.n, all, currency: entry.currency, category: entry.category }
 }

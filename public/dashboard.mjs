@@ -1,212 +1,273 @@
-import {accounts,categories,pay,extras,leftover,today,month as ym,euro,value,round,target,ledger,status,forecast,validate} from './ledger.mjs'
-const $=s=>document.querySelector(s),app=$('#app'),modal=$('#modal')
-const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const num=n=>n.toLocaleString('en-US',{maximumFractionDigits:2}),lek=n=>num(n)+' ALL',eur=n=>'€'+(n/b.rate).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
-let quote=null;let rows=[],b,tab='Overview',month=today().slice(0,7),end='2028-03',draft,filter='',busy=false
-const btn=(label,act,cls='')=>'<button class="'+cls+'" data-act="'+act+'">'+label+'</button>'
-const line=(label,value,sub='')=>'<div class="line"><span>'+label+'<small>'+sub+'</small></span><b>'+value+'</b></div>'
-const panel=(title,body)=>'<section><h2>'+title+'</h2>'+body+'</section>'
-const bar=(x,y)=>'<div class="track"><div style="width:'+Math.min(100,x/(y||1)*100)+'%"></div></div>'
-const card=(title,value,desc)=>'<section><span>'+title+'</span><b>'+lek(value)+'</b><small>'+desc+'</small></section>'
-const options=(list,v)=>list.map(t=>'<option '+(v===t?'selected':'')+'>'+esc(t)+'</option>').join('')
-const logo='<svg width="36" height="36" viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#125746"/><path d="M6 29L18 9L23 18L26 14L35 29H29L26 24L23 29L18 19L12 29Z" fill="#c4f8be"/></svg>'
-const art=`<svg viewBox="0 0 680 285" preserveAspectRatio="xMaxYMax slice" aria-hidden="true"><defs>
-<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#809fa7"/><stop offset=".58" stop-color="#ffdaa8"/></linearGradient>
-<linearGradient id="shade"><stop stop-color="#093e38"/><stop offset=".62" stop-color="#093e38" stop-opacity="0"/></linearGradient>
-<path id="pine" d="M0 0l-6 17h3l-7 13h5l-9 16h28L5 30h5L3 17h3Z"/></defs>
-<path fill="url(#sky)" d="M0 0H680V285H0Z"/><circle cx="505" cy="88" r="47" fill="#fff1be"/>
-<path fill="#839898" d="M0 170L200 90L302 164L412 111L473 145L594 71L674 122L680 116V285H0"/>
-<path fill="#426771" d="M0 220L250 156L303 105L324 109L385 38L418 80L434 78L532 182L624 101L680 134V285H0"/>
-<path fill="#fff3d8" d="M256 150L303 105L324 109L385 38L418 80L434 78L486 134L441 103L449 126L403 88L413 121L384 74L372 106L361 91L333 134L309 119Z"/>
-<path fill="#244c53" d="M385 38L354 123L322 140L301 172L407 143L444 170L483 153L576 204L680 133V285H0V191L220 120L286 152Z"/>
-<path fill="#558984" d="M208 195L430 186L680 196V285H0"/><path fill="#afcbc1" d="M398 200L568 202L444 204ZM317 218L497 220L390 223Z"/>
-<g fill="#123f3c"><path d="M0 146L339 203L487 251L680 184V285H0"/>${Array.from({length:40},(_,i)=>'<use href="#pine" transform="translate('+(400+i*8)+' '+(250-Math.abs(i-10)*2-((i*7)%19)) +') scale(.67)"/>').join('')}</g>
-<g fill="#092f2e">${[490,510,535,559,598,630,657,679].map((x,i)=>'<use href="#pine" transform="translate('+x+' '+(255-i*15-(i%3)*13)+') scale('+(1+i*.3)+')"/>').join('')}</g>
-<path fill="url(#shade)" d="M0 0H680V285H0Z"/></svg>`
-async function request(entry){
- const r=await fetch('/api',{headers:{'X-Summit':'1','Content-Type':'application/json'},method:entry?'POST':'GET',body:entry?JSON.stringify({version:rows.length,entry}):undefined})
- if(r.status===401){location.reload();throw Error('Unlock Summit again.')}
- const data=await r.json()
- if(!r.ok)throw Error(data)
- rows=data
+import { CATEGORIES, INCOME_SOURCES, OPENING_MONTH, PAYCHECKS, monthEnd, summarize, today } from './ledger.mjs'
+import { parseReceipt, scanReceipt } from './receipt.mjs'
+
+const app = document.querySelector('#app')
+const modal = document.querySelector('#modal')
+const announcement = document.querySelector('#announcement')
+const money = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 })
+const fmt = (n, currency = 'ALL') => currency === 'EUR' ? '€' + money.format(n) : money.format(n) + ' ALL'
+const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
+const monthTitle = value => new Date(value + '-01T12:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
+const options = items => items.map(item => '<option>' + esc(item) + '</option>').join('')
+const icon = (body) => '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>'
+const icons = {
+  plus: icon('<path d="M12 5v14M5 12h14"/>'),
+  scan: icon('<path d="M8 4H5a1 1 0 0 0-1 1v3m12-4h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3m-8 0H5a1 1 0 0 1-1-1v-3M7 12h10"/>'),
+  income: icon('<path d="M12 4v11m-4-4 4 4 4-4M5 16v4h14v-4"/>'),
+  lock: icon('<rect x="5.5" y="10" width="13" height="10" rx="2"/><path d="M8.5 10V7a3.5 3.5 0 0 1 7 0v3M12 14v2"/>')
 }
-const local=location.hostname==='127.0.0.1'
-const native=(key,n)=>euro(key)?'€'+num(n):lek(n)
-const tabs=['Overview','Accounts','Austria','History']
-const title=m=>new Date(m+'-01T12:00:00').toLocaleDateString('en-GB',{month:'long',year:'numeric'})
-const money=x=>x.type==='Opening'?lek(Object.entries(x.balances).reduce((s,[k,v])=>s+value(k,v,x.rate),0)):x.account?native(x.account,x.n):lek(x.n??round((x.austria||0)+(x.travel||0)))
-let revision=0
-async function load(){
- if(busy||modal.open)return
- const token=++revision
- try{
- const r=await fetch('/api',{headers:{'X-Summit':'1'}})
- if(r.status===401)return location.reload()
- if(!r.ok)throw Error()
- const data=await r.json()
- if(!data.length)draft=await fetch(local?'/preview':'/api/preview').then(r=>r.json())
- if(token!==revision||busy||modal.open)return
- rows=data;render()
- }catch{app.innerHTML='<p>Could not load your ledger. Check your connection.</p>'+btn('Retry','retry')}
+let rows = []
+let opening = null
+let month = today().slice(0, 7)
+
+document.querySelector('#logout').hidden = location.hostname === '127.0.0.1'
+
+async function request(entry) {
+  const response = await fetch('/api', {
+    method: entry ? 'POST' : 'GET',
+    headers: { 'X-Summit': '1', 'Content-Type': 'application/json' },
+    body: entry ? JSON.stringify({ version: rows.length, entry }) : undefined
+  })
+  if (response.status === 401) location.reload()
+  const data = await response.json()
+  if (response.status === 409) {
+    await request()
+    render()
+  }
+  if (!response.ok) throw new Error(typeof data === 'string' ? data : 'Could not save your entry.')
+  rows = data.rows
+  opening = data.opening
 }
-function render(){
- b=ledger(rows)
- const setup=!rows.length
- if(setup){b.fund=draft.fund;b.total=draft.n;b.free=round(b.total-b.fund)}
- const m=ym(today()),live=status(b,m),{a,due,estimate}=status(b,month)
- const rate=quote?.sell||b.rate
- const euros=n=>'€'+num(round(n/rate))
- const f=forecast(b,today(),end)
- const start=setup?'<div class="muted row"><span>Provisional · '+lek(b.total)+' total. Confirm your account split before logging.</span>'+btn('Count accounts','Opening','primary')+'</div>':''
- const quick='<div class="quick">'+btn('− Expense','Expense','primary')+btn('+ Income','Income')+btn('+ Bonus','Extra')+btn('Set aside','Allocate')+'</div><div class="quick cashActions">'+btn('Cash received','CashBonus')+btn('Deposit cash','Deposit')+'</div>'
- const head='<header><strong class="logo">'+logo+' Summit</strong><nav>'+tabs.map(t=>btn(t,t,t===tab?'active':'')).join('')+'</nav>'+(local?'Preview':'<form action="/logout" method="post"><button>Lock</button></form>')+'</header>'
- const home=()=>{
- const cap=Math.max(90000,a.income,a.out,a.saved)
- return '<div class="hero">'+art+'<article><b>Safe to spend today</b><div class="amount">'+num(live.safe)+' <span>ALL</span></div><small>'+euros(live.safe)+' · Spending balance '+lek(b.free)+'</small>'+bar(live.safe,b.free)+'<small>'+(live.hold?lek(live.hold)+' pending for Austria':'No pending Austria lock')+'</small></article></div>'+quick+
- '<div class="cards">'+card('Austria · March 2028',forecast(b).base,euros(forecast(b).base)+' projected at 50,000 / month')+card('Protected today',b.fund,euros(b.fund)+' in Austria savings')+card('Travel fund',b.travel,euros(b.travel)+' · Rolls over each month')+'</div>'+
- '<div class="grid">'+panel('Cash flow · '+title(month),[['Money in',a.income],['Money out',a.out],['Saved for Austria',a.saved]].map(([k,v])=>'<div class="row"><span>'+k+'</span><b>'+lek(v)+'</b></div>'+bar(v,cap)).join('')+line('Monthly lock',lek(a.locked),target(month)?lek(due)+' remaining · 11th, Tirana time':'Starts January 2027')+(a.closed?'<span class="tag">Closed</span>':btn('Close month','Close')))+
- panel('Savings plan',line('Austria each month',lek(50000),'From January · locks on the 11th')+(target(month)?line('Travel estimate',lek(estimate),'90,000 pay less 50,000 savings and actual non-trip spending.'):line('December pay remaining',lek(0),'Monthly savings start in January 2027.'))+line('Added to travel',lek(a.travelAdded))+line('Back to spending',lek(a.returned||0))+line('Travel spent',lek(a.spent.Travel||0))+line('Other spending',lek(round(a.out-(a.spent.Travel||0)-(a.spent.Relocation||0))))+btn('Move travel to spending','Travel to spending'))+'</div>'+
- panel('Recent entries',history(4))
- }
- function history(limit){
- let list=rows.map((x,i)=>({...x,id:i+1})).filter(x=>ym(x.date)===month).reverse()
- if(limit)list=list.slice(0,limit)
- return list.map(x=>{
- const reversed=b.voided.has(x.id)
- const detail=[x.date,x.account,x.to&&'to '+x.to+' · '+native(x.to,x.received),x.source,x.note,x.ref&&'#'+x.ref].filter(Boolean).map(esc).join(' · ')
- const split=['Extra','Close','Allocate','Opening'].includes(x.type)?'<br>Austria '+lek(x.austria)+' · Travel '+lek(x.travel):''
- return line('#'+x.id+' '+esc(x.category||x.type)+(reversed?' · reversed':''),(x.type==='Reverse'?'':money(x))+(!limit&&!reversed&&!a.closed&&['Expense','Extra','Income','Allocate','Transfer','Travel to spending'].includes(x.type)?'<br>'+btn('Correct','Reverse-'+x.id):''),detail+split)
- }).join('')||'<small>No entries this month.</small>'
- }
- const accountsPage=()=>panel('Where your money is',accounts.map(k=>line(k,setup?'Pending':native(k,b.wallet[k]))).join('')+line('Total at book rate',lek(b.total),'1 EUR = '+b.rate.toFixed(2)+' ALL')+'<div class="row">'+btn('Transfer / deposit','Transfer','primary')+btn('Check balances','Check')+'</div>')+panel('How it is allocated',line('Austria',lek(b.fund))+line('Travel',lek(b.travel))+line('Spending & bills',lek(b.free))+'<small>Allocations stay in the same accounts. A cash deposit moves funds between accounts once.</small>')
- const plan=()=>'<div class="row muted">Departure<select id="end" aria-label="Departure">'+options(['2028-03','2028-09'],end)+'</select></div>'+panel('Austria readiness',line('Protected now',euros(b.fund),lek(b.fund))+bar(b.fund,22000*rate)+line('At 50,000 / month',euros(f.base),f.count+' open contribution months')+line('At 65,000 / month',euros(f.stretch),'Includes 15,000 extra each month if saved')+line('Base gap to €22,000',euros(Math.max(0,22000*rate-f.base)))+'<p class="muted">No future bonuses or family cash counted. Parents cover German courses. IELTS, tuition and living support remain estimates.</p>')+
- panel('Weekend calculator','<label>Trip cost in euros<input id="price" type="number" min="0" value="120"></label><div id="impact"></div>'+btn('Log travel','Trip'))+
- panel('Moving estimates',line('Documents and permit','€700')+line('IELTS and first tuition','€1,223')+line('Flight and freight','€1,000')+line('Housing and setup','€2,100')+line('Total estimate','€5,023','Before any family support. No emergency allocation.'))
- app.innerHTML=head+'<div class="row"><h1>'+({Overview:'Your money',Accounts:'Accounts',Austria:'Moving to Austria',History:'Activity'}[tab])+'</h1>'+(['Overview','History'].includes(tab)?'<input id="month" type="month" min="2026-12" max="'+m+'" value="'+month+'" aria-label="Reporting month">':'')+'</div>'+start+
- (tab==='Overview'?home():tab==='Accounts'?accountsPage():tab==='Austria'?plan():panel(title(month),history()+btn('Export ledger','Export')))+
- '<footer><small>1 EUR = '+rate.toFixed(2)+' ALL · '+(quote?'Iliria 98 via kursikembimit.al · '+esc(quote.date):'Book rate · live quote unavailable')+'</small></footer>'
- if($('#price')){
- const calc=()=>{const cost=Math.ceil(Math.max(0,Number($('#price').value))*rate)
- $('#impact').innerHTML=line('Trip cost',lek(cost))+line('After trip',lek(round(b.travel+live.safe-cost)),'Travel plus safe spending. A negative amount is a shortfall.')}
- $('#price').oninput=calc;calc()
- }
+
+function render() {
+  const value = summarize(rows, month, opening ?? undefined)
+  const currentMonth = today().slice(0, 7)
+  const percent = Math.min(100, Math.round(100 * value.spent / value.planned))
+  const readOnly = value.closed
+  const entryRows = value.entries.map(entry => `
+    <li class="entry">
+      <span class="entry-icon ${entry.type === 'Income' ? 'positive' : ''}" aria-hidden="true">${entry.type === 'Income' ? '↙' : '↗'}</span>
+      <div class="entry-label"><strong>${esc(entry.note || entry.category)}</strong>
+        <small>${esc(entry.note ? entry.category + ' · ' : '')}${new Date(entry.date + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</small>
+      </div>
+      <div class="entry-amount"><strong>${entry.type === 'Income' ? '+' : '−'}${fmt(entry.n, entry.currency)}</strong>
+        ${entry.currency === 'EUR' ? '<small>' + fmt(entry.all) + '</small>' : ''}
+      </div>
+      ${readOnly ? '' : '<button class="correct quiet" data-act="correct" data-ref="' + entry.id + '" aria-label="Correct ' + esc(entry.note || entry.category) + '">···</button>'}
+    </li>`).join('')
+  const closeStatus = readOnly
+    ? `<p>Month closed${value.extra ? ' · ' + fmt(value.extra) + ' added to Austria' : ''}</p>${value.closeNote ? '<p class="close-note">' + esc(value.closeNote) + '</p>' : ''}`
+    : month < currentMonth ? '<button class="quiet" data-act="close">Close month →</button>' : '<p>Close the month from the 1st of next month.</p>'
+
+  app.innerHTML = `
+    <div class="page-title">
+      <div><h1>Monthly spending</h1><p>${monthTitle(month)}</p></div>
+      <label class="month-control"><span class="sr-only">Reporting month</span>
+        <input id="month" type="month" min="${OPENING_MONTH}" max="${currentMonth}" value="${month}">
+      </label>
+    </div>
+    <div class="layout">
+      <div class="main-column">
+        <section class="allowance" aria-labelledby="allowance-title">
+          <h2 id="allowance-title">${value.available < 0 ? 'Spent ahead of income' : 'Available to spend'}</h2>
+          <div class="hero-amount">${money.format(Math.abs(value.available))} <span>ALL</span></div>
+          <div class="meter" aria-hidden="true"><span style="width:${percent}%"></span></div>
+          <div class="meter-info"><span>${fmt(value.spent)} spent</span>
+            <span>${fmt(Math.abs(value.plannedLeft))} ${value.plannedLeft < 0 ? 'over plan' : 'left in plan'}</span></div>
+          <p>Planned allowance ${fmt(value.planned)} after both paychecks.</p>
+        </section>
+        <div class="actions" aria-label="Log a transaction">
+          <button class="primary" data-act="expense" ${readOnly ? 'disabled' : ''}>${icons.plus} Add expense</button>
+          <button data-act="scan" ${readOnly ? 'disabled' : ''}>${icons.scan} Scan receipt</button>
+          <button data-act="income" ${readOnly ? 'disabled' : ''}>${icons.income} Add income</button>
+        </div>
+        <section class="paper activity" aria-labelledby="activity-title">
+          <div class="panel-head"><h2 id="activity-title">Activity</h2><span>${value.entries.length} ${value.entries.length === 1 ? 'entry' : 'entries'}</span></div>
+          ${entryRows ? '<ul>' + entryRows + '</ul>' : '<div class="empty">No income or expenses logged this month.</div>'}
+        </section>
+      </div>
+      <aside>
+        <section class="paper austria" aria-labelledby="austria-title">
+          <div class="panel-head"><h2 id="austria-title">Austria savings</h2><span class="lock-icon">${icons.lock}</span></div>
+          <div class="balances"><strong>${fmt(value.lockedAll)}</strong><strong>${fmt(value.lockedEur, 'EUR')}</strong></div>
+          ${opening ? '' : '<p class="form-tip">Starting balance awaits setup.</p>'}
+          <div class="stat"><span>Monthly lock</span><strong>${value.target ? fmt(value.locked) + ' / ' + fmt(value.target) : 'Starts Jan 2027'}</strong></div>
+        </section>
+        <section class="paper month-summary" aria-labelledby="month-title">
+          <div class="panel-head"><h2 id="month-title">Month summary</h2></div>
+          <div class="stat"><span>Income logged</span><strong>${fmt(value.income)}</strong></div>
+          <div class="stat"><span>Expenses logged</span><strong>${fmt(value.spent)}</strong></div>
+          ${value.extra ? '<div class="stat"><span>Extra to Austria</span><strong>' + fmt(value.extra) + '</strong></div>' : ''}
+          <div class="month-status">${closeStatus}</div>
+        </section>
+      </aside>
+    </div>`
 }
-const input=(label,name,v='',type='number')=>'<label>'+label+'<input name="'+name+'" type="'+type+'" value="'+esc(v)+'" '+(type==='number'?'min="0" step="0.01" inputmode="decimal" required':type==='date'?'required max="'+today()+'"':'maxlength="160"')+'></label>'
-const choose=(label,name,list,v)=>'<label>'+label+'<select name="'+name+'">'+options(list,v)+'</select></label>'
-function openForm(action){
- const [kind,id]=action.split('-'),type=kind==='CashBonus'?'Extra':kind==='Deposit'?'Transfer':kind==='Trip'?'Expense':kind
- const pick=(name,v)=>choose(name==='to'?'To':'Account',name,accounts,v)
- const alloc=(n=0,t=0)=>input('Austria · ALL','austria',n)+input('Travel · ALL','travel',t)
- let body='',heading=type
- if(type==='Opening'||type==='Check'){
- const opening=type==='Opening'
- heading=opening?'Confirm opening count':'Balance check'
- body='<small>Enter each account in its own currency. '+(opening?'Your estimated total is '+lek(draft.n)+'.':'This check leaves your ledger unchanged.')+'</small>'+accounts.map((k,i)=>input(k,'bal'+i,opening?0:b.wallet[k])).join('')+(opening?input('Book rate · ALL per euro','rate',90.1)+alloc(draft.fund):'')
- }else if(type==='Close'){
- const {a,due}=status(b,month)
- heading='Close '+title(month)
- body=line('Income',lek(a.income))+line('Expenses',lek(a.out))+line('Austria saved',lek(a.saved))+line('Available balance now',lek(b.free))+'<small>Unallocated income from this month defaults to travel. Adjust before closing. Closing freezes this month.</small>'+alloc(0,leftover(b,month))+(due?'<label class="ack"><input name="acceptShort" type="checkbox" required> Close with a '+lek(due)+' shortfall</label>':'')
- }else if(type==='Reverse'){
- heading='Reverse entry #'+id;body='<p>Keep the original visible, undo its effect and add a corrected entry separately.</p>'
- }else if(type==='Travel to spending'){
- body=line('Travel available',lek(b.travel))+input('Move to spending · ALL','n')
- }else if(type==='Allocate'){
- heading='Set aside extra money';body=line('Spending balance',lek(b.free),'Extra allocations are separate from the monthly lock.')+alloc()
- }else{
- if(type==='Income')body=choose('Received from','category',pay)+'<small>FREDI · 40,000 ALL to BKT. Eda · 50,000 ALL. Record only the amount received.</small>'
- if(type==='Expense')body=choose('Category','category',categories,kind==='Trip'?'Travel':'Food')
- if(type==='Extra'){heading=kind==='CashBonus'?'Cash received':'Bonus or extra income';body=choose('Source','category',extras)}
- if(kind==='Deposit')heading='Deposit cash'
- body+=input('Amount · account currency','n')+(['CashBonus','Deposit'].includes(kind)?choose('Cash received / held','account',accounts.slice(3)):pick('account',type==='Income'?accounts[0]:type==='Transfer'?accounts[3]:accounts[1]))
- if(type==='Transfer')body+=(kind==='Deposit'?choose('Deposit into','to',accounts.slice(0,3),accounts[1]):pick('to',accounts[1]))+'<div id="exchange"></div>'
- if(type==='Expense')body+='<div id="source"></div>'
- if(type==='Extra')body+=choose('Allocate to','destination',['Spending','Travel','Austria','Split'])+'<div id="split" hidden><small>Split in ALL. The remainder stays in spending.</small>'+alloc()+'</div>'
- body+=input('Date','date',today(),'date')
- }
- if(!['Opening','Check'].includes(type))body+=input(type==='Reverse'?'Reason':type==='Expense'?'What did you pay for?':'Note (optional)','note','','text')
- modal.innerHTML='<form><div class="row"><h2>'+heading+'</h2><button type="button" id="cancel" aria-label="Cancel">×</button></div>'+body+'<div class="muted" id="summary"></div><div id="error" role="alert"></div><button class="primary">'+({Opening:'Confirm opening balances',Check:'Done',Close:'Close month',Reverse:'Confirm reversal'}[type]||'Save entry')+'</button></form>'
- const form=modal.querySelector('form'),el=form.elements
- $('#cancel').onclick=()=>modal.close()
- function controls(){
- if(type==='Transfer')$('#exchange').innerHTML=euro(el.account.value)!==euro(el.to.value)?input('Actual amount received · destination currency','received'):''
- if(type==='Expense'){
- const cat=el.category.value
- $('#source').innerHTML=choose('Pay from','source',cat==='Relocation'?['Austria','Spending']:cat==='Travel'?['Travel','Spending']:['Spending'],cat==='Travel'&&b.travel===0?'Spending':undefined)
- }
- }
- function collect(){
- const x={date:today(),type,note:'',...Object.fromEntries(new FormData(form))}
- for(const key of ['n','austria','travel','rate','received'])if(key in x)x[key]=Number(x[key])
- if(type==='Opening'||type==='Check'){
- x.balances={};accounts.forEach((k,i)=>{x.balances[k]=Number(x['bal'+i]);delete x['bal'+i]})
- }
- if(type==='Extra'){
- const total=value(x.account,x.n,b.rate)
- if(x.destination!=='Split'){x.travel=x.destination==='Travel'?total:0;x.austria=x.destination==='Austria'?total:0}
- delete x.destination
- }
- if(type==='Transfer'&&!el.received)x.received=x.n
- if(type==='Reverse')x.ref=Number(id)
- if(type==='Close'){x.date=new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).toISOString().slice(0,10);x.acceptShort=!!el.acceptShort?.checked}
- return x
- }
- function summary(){
- const x=collect(),v=x.account?value(x.account,x.n,b.rate):0
- let msg=''
- if(x.balances){
- const total=round(accounts.reduce((s,k)=>s+value(k,x.balances[k],x.rate||b.rate),0))
- msg='Counted '+lek(total)+' · Difference '+lek(round(total-b.total))
- if(type==='Opening')msg+=' · Left for spending '+lek(round(total-x.austria-x.travel))
- else msg+=accounts.map(k=>'<br>'+k+' · '+native(k,round(x.balances[k]-b.wallet[k]))).join('')
- }else if('austria' in x)msg='Left for spending · '+lek(round((type==='Extra'?v:b.free)-x.austria-x.travel))
- else if(type==='Travel to spending')msg='Travel left '+lek(round(b.travel-x.n))+' · Spending balance '+lek(round(b.free+x.n))
- else if(type==='Transfer')msg='Bank and cash balances change. Income stays the same.'+(el.received?' Conversion difference · '+lek(round(value(x.to,x.received,b.rate)-v)):'')
- else if(type==='Expense')msg='Account · '+native(x.account,b.wallet[x.account])+' · '+x.source+' left after entry '+lek(round((x.source==='Travel'?b.travel:x.source==='Austria'?b.fund:b.free)-v))
- else if(x.account)msg='Account balance · '+native(x.account,b.wallet[x.account])+' · Entry '+lek(v)
- $('#summary').innerHTML=msg;$('#summary').hidden=!msg
- }
- controls();summary()
- form.oninput=summary
- form.onchange=e=>{
- if(type==='Extra'){
- const hidden=el.destination.value!=='Split'
- $('#split').hidden=hidden;el.austria.disabled=hidden;el.travel.disabled=hidden
- }
- if(e.target.name==='category'&&type==='Income')el.account.value=el.category.value==='FREDI'?accounts[0]:accounts[1]
- if(kind==='Deposit'&&e.target.name==='account')el.to.value=euro(el.account.value)?accounts[2]:accounts[1]
- if(e.target.name==='category'||type==='Transfer'&&['account','to'].includes(e.target.name))controls()
- summary()
- }
- form.onsubmit=async e=>{
- e.preventDefault()
- if(busy)return
- if(type==='Check'){modal.close();return}
- const x=collect()
- busy=true;revision++
- try{
- validate(rows,x);await request(x)
- month=ym(x.date);modal.close();render()
- }catch(err){$('#error').textContent=err.message}
- finally{busy=false}
- }
- modal.showModal()
+
+function openForm(action, id) {
+  const value = summarize(rows, month, opening ?? undefined)
+  if (value.closed) return
+  const expense = action === 'expense' || action === 'scan'
+  const income = action === 'income'
+  const close = action === 'close'
+  const correction = value.entries.find(entry => entry.id === id)
+  const title = expense ? 'Add expense' : income ? 'Add income' : close ? 'Close ' + monthTitle(month) : 'Reverse entry'
+  const defaultDate = month < today().slice(0, 7) ? monthEnd(month) : today()
+  const lastAvailable = Math.max(0, value.available)
+  const scanFields = expense ? `
+    <div class="scan-tools">
+      <button type="button" id="pick-receipt">${icons.scan} Choose receipt photo</button>
+      <input type="file" id="receipt-file" accept="image/*" hidden>
+      <p id="scan-status" role="status"></p>
+      <details id="receipt-text" hidden><summary>Read receipt text</summary><pre></pre></details>
+    </div>` : ''
+  const transaction = `
+    ${income ? '<div class="presets">' + Object.entries(PAYCHECKS).map(([name, amount]) =>
+      '<button type="button" data-pay="' + esc(name) + '">' + esc(name) + ' · ' + fmt(amount) + '</button>').join('') + '</div>' : ''}
+    <div class="form-row">
+      <label>Amount<input name="n" type="number" inputmode="decimal" min="0.01" max="1000000000" step="0.01" placeholder="0.00" required ${action === 'expense' ? 'autofocus' : ''}></label>
+      <label>Currency<select name="currency"><option>ALL</option><option>EUR</option></select></label>
+    </div>
+    <label id="equivalent" hidden>Equivalent in ALL<input name="all" type="number" inputmode="decimal" min="0.01" max="1000000000" step="0.01" disabled></label>
+    <div class="form-row equal">
+      <label>${income ? 'Source' : 'Category'}<select name="category">${options(income ? INCOME_SOURCES : CATEGORIES)}</select></label>
+      <label>Date<input name="date" type="date" min="${OPENING_MONTH}-01" max="${today()}" value="${defaultDate}" required></label>
+    </div>`
+  const closeFields = `
+    <div class="stat"><span>Income</span><strong>${fmt(value.income)}</strong></div>
+    <div class="stat"><span>Expenses</span><strong>${fmt(value.spent)}</strong></div>
+    <div class="stat"><span>Austria this month</span><strong>${fmt(value.locked)}</strong></div>
+    <div class="stat"><span>${value.available < 0 ? 'Overspent' : 'Left to decide'}</span><strong>${fmt(Math.abs(value.available))}</strong></div>
+    ${value.locked < value.target ? '<p class="form-tip">Austria contribution is ' + fmt(value.target - value.locked) + ' below the monthly goal.</p>' : ''}
+    ${lastAvailable ? '<label>Extra to Austria (optional)<input name="extra" type="number" min="0" max="' + lastAvailable + '" step="0.01" inputmode="decimal" placeholder="0 ALL"></label>' : ''}
+    <p class="form-tip">Closing freezes your entries for this month.</p>`
+
+  modal.innerHTML = `<form>
+    <div class="panel-head"><h2 id="form-title">${title}</h2><button type="button" id="cancel" class="quiet" aria-label="Cancel">×</button></div>
+    ${expense || income ? scanFields + transaction : close ? closeFields : '<p>Reverse ' + esc(correction?.note || correction?.category) + ' · ' + fmt(correction?.n ?? 0, correction?.currency) + '?</p>'}
+    <label>${close ? 'Note (optional)' : correction ? 'Reason (optional)' : 'Description (optional)'}
+      <input name="note" maxlength="160" placeholder="${close ? 'e.g. Keeping the rest for travel' : expense ? 'e.g. Groceries' : ''}">
+    </label>
+    <p id="form-error" role="alert"></p>
+    <button class="primary save" type="submit">${close ? 'Close month' : correction ? 'Confirm reversal' : expense ? 'Save expense' : 'Save income'}</button>
+  </form>`
+
+  const form = modal.querySelector('form')
+  const fields = form.elements
+  const button = form.querySelector('.save')
+  let saving = false
+  form.querySelector('#cancel').onclick = () => { if (!saving) modal.close() }
+  modal.oncancel = event => { if (saving) event.preventDefault() }
+
+  function selectCurrency() {
+    const foreign = fields.currency.value === 'EUR'
+    form.querySelector('#equivalent').hidden = !foreign
+    fields.all.disabled = !foreign
+    fields.all.required = foreign
+  }
+  if (income || expense) {
+    fields.currency.onchange = selectCurrency
+    if (expense) fields.category.value = 'Other'
+    for (const preset of form.querySelectorAll('[data-pay]')) {
+      preset.onclick = () => {
+        fields.category.value = preset.dataset.pay
+        fields.n.value = PAYCHECKS[preset.dataset.pay]
+        fields.currency.value = 'ALL'
+        selectCurrency()
+        fields.n.focus()
+      }
+    }
+  }
+  if (expense) {
+    const picker = form.querySelector('#receipt-file')
+    const trigger = form.querySelector('#pick-receipt')
+    const status = form.querySelector('#scan-status')
+    const details = form.querySelector('#receipt-text')
+    trigger.onclick = () => picker.click()
+    picker.onchange = async () => {
+      const file = picker.files[0]
+      if (!file) return
+      picker.value = ''
+      if (file.size > 20 * 1024 * 1024) {
+        status.textContent = 'Choose an image under 20 MB.'
+        return
+      }
+      trigger.disabled = button.disabled = true
+      status.textContent = 'Starting receipt scan…'
+      details.hidden = true
+      try {
+        const text = await scanReceipt(file, progress => {
+          if (progress.status === 'recognizing text') status.textContent = 'Reading receipt… ' + Math.round(progress.progress * 100) + '%'
+        })
+        const found = parseReceipt(text)
+        details.hidden = !text.trim()
+        details.querySelector('pre').textContent = text
+        if (found.n !== null) {
+          fields.n.value = found.n
+          fields.currency.value = found.currency
+          fields.all.value = ''
+          selectCurrency()
+        }
+        if (found.date >= OPENING_MONTH + '-01' && found.date <= today()) fields.date.value = found.date
+        status.textContent = found.n === null ? 'Check the receipt text and enter the total.' : 'Check the amount and date, then save.'
+      } catch {
+        status.textContent = 'Could not read this photo. Try a clearer JPG or PNG, or enter the expense manually.'
+      } finally {
+        trigger.disabled = button.disabled = false
+      }
+    }
+  }
+  form.onsubmit = async event => {
+    event.preventDefault()
+    if (saving || button.disabled) return
+    const note = fields.note.value.trim()
+    const entry = close ? { type: 'Month close', date: monthEnd(month), extra: Number(fields.extra?.value || 0), note }
+      : correction ? { type: 'Reverse', date: correction.date, ref: id, note }
+      : { type: income ? 'Income' : 'Expense', date: fields.date.value, category: fields.category.value,
+          n: Number(fields.n.value), currency: fields.currency.value, all: Number(fields.all.value), note }
+    saving = button.disabled = true
+    form.querySelector('#form-error').textContent = ''
+    try {
+      await request(entry)
+      month = entry.date.slice(0, 7)
+      modal.close()
+      render()
+      announcement.textContent = close ? 'Month closed.' : correction ? 'Entry reversed.' : 'Entry saved.'
+    } catch (error) {
+      form.querySelector('#form-error').textContent = error.message
+    } finally {
+      saving = button.disabled = false
+    }
+  }
+  modal.showModal()
+  if (action === 'scan') form.querySelector('#pick-receipt').click()
 }
-app.onclick=e=>{
- const act=e.target.closest('button')?.dataset.act
- if(!act)return
- if(act==='retry')return load()
- if(tabs.includes(act)){tab=act;render();window.scrollTo(0,0);return}
- if(act==='Export'){
- const a=document.createElement('a');a.download='summit-'+today()+'.json';a.href=URL.createObjectURL(new Blob([JSON.stringify(rows,null,2)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);return
- }
- openForm(rows.length?act:'Opening')
+
+app.addEventListener('click', event => {
+  const button = event.target.closest('[data-act]')
+  if (!button) return
+  if (button.dataset.act === 'retry') load()
+  else openForm(button.dataset.act, Number(button.dataset.ref))
+})
+
+app.addEventListener('change', event => {
+  if (event.target.id !== 'month') return
+  const selected = event.target.value
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(selected) || selected < OPENING_MONTH || selected > today().slice(0, 7)) {
+    event.target.value = month
+    return
+  }
+  month = selected
+  render()
+  document.querySelector('#month').focus()
+})
+
+async function load() {
+  try {
+    await request()
+    render()
+  } catch {
+    app.innerHTML = '<p role="alert">Could not load your ledger.</p><button data-act="retry">Retry</button>'
+  }
 }
-app.onchange=e=>{if(e.target.id==='month'&&e.target.value){month=e.target.value;render()}if(e.target.id==='end'){end=e.target.value;render()}}
-async function updateQuote(){
- if(local)return
- try{const r=await fetch('/api/rate');quote=r.ok?await r.json():null}catch{quote=null}
- if(b&&!modal.open)render()
-}
-load();updateQuote();setInterval(updateQuote,1800000)
-window.addEventListener('focus',load)
-setInterval(()=>{if(!document.hidden&&!$('#price'))load()},60000)
+load()
