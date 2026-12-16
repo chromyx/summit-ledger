@@ -16,7 +16,6 @@ const icons = {
   plus: icon('<path d="M12 5v14M5 12h14"/>'),
   scan: icon('<path d="M8 4H5a1 1 0 0 0-1 1v3m12-4h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3m-8 0H5a1 1 0 0 1-1-1v-3M7 12h10"/>'),
   income: icon('<path d="M12 4v11m-4-4 4 4 4-4M5 16v4h14v-4"/>'),
-  bonus: icon('<path d="M12 2a10 10 0 0 0 10 10 10 10 0 0 0-10 10A10 10 0 0 0 2 12 10 10 0 0 0 12 2Z"/>'),
   lock: icon('<rect x="5.5" y="10" width="13" height="10" rx="2"/><path d="M8.5 10V7a3.5 3.5 0 0 1 7 0v3M12 14v2"/>')
 }
 let rows = []
@@ -135,7 +134,6 @@ function render() {
           </div>
           <div class="actions-secondary">
             <button data-act="income" ${readOnly ? 'disabled' : ''}>${icons.income} Add income</button>
-            <button data-act="bonus" ${readOnly ? 'disabled' : ''}>${icons.bonus} Bonus / winnings</button>
           </div>
         </div>
         <section class="paper fund-overview" aria-labelledby="fund-overview-title">
@@ -192,12 +190,11 @@ function openForm(action, id, moveCurrency) {
   if (value.closed && !move && !count) return
   const expense = action === 'expense' || action === 'scan'
   const income = action === 'income'
-  const bonus = action === 'bonus'
-  const entryType = expense ? 'Expense' : income ? 'Income' : bonus ? 'Extra' : null
+  const entryType = expense ? 'Expense' : income ? 'Income' : null
   const close = action === 'close'
   const goal = action === 'goal'
   const correction = [...value.entries, ...value.contributions].find(entry => entry.id === id)
-  const title = action === 'scan' ? 'Scan receipt' : expense ? 'Add expense' : income ? 'Add income' : bonus ? 'Add bonus or winnings' : close ? 'Close ' + monthTitle(month)
+  const title = action === 'scan' ? 'Scan receipt' : expense ? 'Add expense' : income ? 'Add income' : close ? 'Close ' + monthTitle(month)
     : goal ? 'Monthly Austria goal' : move ? 'Move ' + moveCurrency : adjust ? 'Add or remove ' + moveCurrency : count ? 'Edit available balance' : 'Reverse entry'
   const defaultDate = month < today().slice(0, 7) ? monthEnd(month) : today()
   const lastAvailable = Math.max(0, Math.min(value.unspent, value.spendingAll))
@@ -217,7 +214,10 @@ function openForm(action, id, moveCurrency) {
       <input type="radio" name="category" value="${esc(category)}" ${category === 'Other' ? 'checked' : ''}>
       <span>${esc(category)}</span>
     </label>`).join('')}</div>
-  </fieldset>` : `<label>Source<select name="category">${options(bonus ? EXTRA_SOURCES : INCOME_SOURCES)}</select></label>`
+  </fieldset>` : `<label>Source<select name="category">
+    <option selected>Other income</option>${options(INCOME_SOURCES.filter(source => source !== 'Other income'))}
+    <optgroup label="Bonus / winnings">${options(EXTRA_SOURCES)}</optgroup>
+  </select></label>`
   const transaction = `
     ${income ? '<div class="presets">' + Object.entries(PAYCHECKS).map(([name, amount]) =>
       '<button type="button" data-pay="' + esc(name) + '">' + esc(name) + ' · ' + fmt(amount) + '</button>').join('') + '</div>' : ''}
@@ -246,7 +246,7 @@ function openForm(action, id, moveCurrency) {
     <label>To<select name="fund"><option value="austria">Austria</option><option value="travel">${TRAVEL_FUND}</option></select></label>`
 
   const saveLabel = close ? 'Close month' : correction ? 'Confirm reversal' : expense ? 'Save expense'
-    : goal ? 'Save goal' : move ? 'Move money' : adjust ? 'Save adjustment' : count ? 'Save balance' : bonus ? 'Save bonus or winnings' : 'Save income'
+    : goal ? 'Save goal' : move ? 'Move money' : adjust ? 'Save adjustment' : count ? 'Save balance' : 'Save income'
   const countFields = `<p class="form-tip">Enter your spendable cash and bank totals after any moves to your funds.</p>
     <div class="form-row equal">
       <label>Available ALL<input name="spendingAll" type="number" min="0" max="1000000000" step="0.01" inputmode="decimal" value="${value.spendingAll}" required autofocus></label>
@@ -387,7 +387,7 @@ function openForm(action, id, moveCurrency) {
       : count ? { type: 'Balance count', date: today(), spendingAll: Number(fields.spendingAll.value), spendingEur: Number(fields.spendingEur.value), note }
       : adjust ? { type: 'Adjustment', date: fields.date.value, currency: moveCurrency, direction: fields.direction.value, n: amount, all: moveCurrency === 'EUR' ? round(amount * ILIRIA.buy) : amount, note }
       : move ? { type: 'Fund split', date: today(), currency: moveCurrency, split: { [fields.fund.value]: amount }, all: round(amount * ILIRIA.buy), note }
-      : { type: entryType, date: fields.date.value, category: fields.category.value,
+      : { type: income && EXTRA_SOURCES.includes(fields.category.value) ? 'Extra' : entryType, date: fields.date.value, category: fields.category.value,
           n: amount, currency, all: Number(fields.all.value),
           fromSpendingEur: fields.funding?.value === 'eur', fromTravel: fields.funding?.value === 'travel', note }
     saving = button.disabled = true
