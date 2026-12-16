@@ -66,19 +66,30 @@ function render() {
       <div class="category-bar" aria-hidden="true"><span style="width:${share}%"></span></div>
     </div>`
   }).join('')
+  const signed = (n, currency) => n ? `<span class="${n > 0 ? 'amount-in' : 'amount-out'}">${n > 0 ? '+' : '−'}${fmt(Math.abs(n), currency)}</span>` : ''
+  const entryAmount = entry => {
+    if (entry.type === 'Balance count') {
+      const parts = [signed(entry.change.ALL, 'ALL'), signed(entry.change.EUR, 'EUR')].filter(Boolean)
+      return '<strong>' + (parts.join('<br>') || '<span>No change</span>') + '</strong>'
+    }
+    if (entry.type === 'Fund split') return '<strong class="amount-move">' + fmt(entry.n, entry.currency) + '</strong>'
+    const out = entry.type === 'Expense' || (entry.type === 'Adjustment' && entry.direction === 'remove')
+    return '<strong>' + signed(out ? -entry.n : entry.n, entry.currency) + '</strong>' + (entry.currency === 'EUR' ? '<small>' + fmt(entry.all) + '</small>' : '')
+  }
   const entryRows = value.entries.map(entry => {
     const count = entry.type === 'Balance count'
-    const label = entry.note || entry.category || (count ? 'Balance updated' : 'Moved to funds')
+    const adjust = entry.type === 'Adjustment'
+    const out = entry.type === 'Expense' || (adjust && entry.direction === 'remove')
+    const label = entry.note || entry.category || (count ? 'Balance updated' : adjust ? (out ? 'Removed from ' : 'Added to ') + 'available ' + entry.currency : 'Moved to funds')
+    const mark = entry.type === 'Fund split' ? '⇄' : entry.type === 'Extra' ? '✦' : count ? '=' : adjust ? (out ? '−' : '+') : out ? '↗' : '↙'
     return `
     <li class="entry">
-      <span class="entry-icon ${entry.type === 'Extra' ? 'bonus' : entry.type === 'Income' ? 'positive' : ''}" aria-hidden="true">${entry.type === 'Fund split' ? '⇄' : entry.type === 'Extra' ? '✦' : entry.type === 'Income' ? '↙' : '↗'}</span>
+      <span class="entry-icon ${entry.type === 'Extra' ? 'bonus' : entry.type === 'Fund split' || count ? '' : out ? 'negative' : 'positive'}" aria-hidden="true">${mark}</span>
       <div class="entry-label"><strong>${esc(label)}</strong>
-        <small>${esc(entry.note && entry.category ? entry.category + ' · ' : '')}${entry.fromTravel ? TRAVEL_FUND + ' · ' : ''}${new Date(entry.date + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</small>
+        <small>${esc(entry.note && entry.category ? entry.category + ' · ' : '')}${adjust && entry.note ? 'Balance adjustment · ' : ''}${entry.fromTravel ? TRAVEL_FUND + ' · ' : ''}${new Date(entry.date + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</small>
         ${entry.split ? '<small>' + [entry.split.austria && 'Austria ' + fmt(entry.split.austria, entry.currency), entry.split.travel && TRAVEL_FUND + ' ' + fmt(entry.split.travel, entry.currency)].filter(Boolean).join(' · ') + '</small>' : ''}
       </div>
-      <div class="entry-amount"><strong>${count ? fmt(entry.spendingAll) : (entry.type === 'Fund split' ? '' : entry.type === 'Expense' ? '−' : '+') + fmt(entry.n, entry.currency)}</strong>
-        ${count ? '<small>' + fmt(entry.spendingEur, 'EUR') + '</small>' : entry.currency === 'EUR' ? '<small>' + fmt(entry.all) + '</small>' : ''}
-      </div>
+      <div class="entry-amount">${entryAmount(entry)}</div>
       ${readOnly ? '' : '<button class="correct quiet" data-act="correct" data-ref="' + entry.id + '" aria-label="Correct ' + esc(label) + '">···</button>'}
     </li>`
   }).join('')
@@ -101,10 +112,16 @@ function render() {
     <div class="layout">
       <div class="main-column">
         <section class="allowance hero-stack" aria-labelledby="allowance-title">
-          <div class="balance-heading"><h2 id="allowance-title">Available to spend</h2><button data-act="count">Edit balance</button></div>
+          <div class="balance-heading"><h2 id="allowance-title">Available to spend</h2></div>
           <div class="cash-grid">
-            <div class="cash-box"><strong>${fmt(value.spendingAll)}</strong><button data-act="move" data-currency="ALL" ${value.spendingAll <= 0 ? 'disabled' : ''}>Move ALL</button></div>
-            <div class="cash-box eur"><strong>${fmt(value.spendingEur, 'EUR')}</strong><button data-act="move" data-currency="EUR" ${value.spendingEur <= 0 ? 'disabled' : ''}>Move EUR</button></div>
+            ${['ALL', 'EUR'].map(currency => {
+              const amount = currency === 'EUR' ? value.spendingEur : value.spendingAll
+              return `<div class="cash-box ${currency === 'EUR' ? 'eur' : ''}"><strong>${fmt(amount, currency)}</strong>
+                <div class="cash-actions">
+                  <button data-act="adjust" data-currency="${currency}" ${readOnly ? 'disabled' : ''} aria-label="Add or remove ${currency}">+ / −</button>
+                  <button data-act="move" data-currency="${currency}" ${amount <= 0 ? 'disabled' : ''}>Move ${currency}</button>
+                </div></div>`
+            }).join('')}
           </div>
           <p class="cash-estimate">Euros ≈ ${fmt(exchange.spendingEurAll)} · Iliria 98 · ${ILIRIA.date}</p>
           <div class="meter" aria-hidden="true"><span style="width:${percent}%"></span></div>
@@ -129,7 +146,7 @@ function render() {
           </div>
         </section>
         <section class="paper activity" aria-labelledby="activity-title">
-          <div class="panel-head"><h2 id="activity-title">Transactions</h2><span>${value.entries.length} ${value.entries.length === 1 ? 'entry' : 'entries'}</span></div>
+          <div class="panel-head"><h2 id="activity-title">Expenses &amp; income</h2><span>${value.entries.length} ${value.entries.length === 1 ? 'entry' : 'entries'}</span></div>
           ${entryRows ? '<ul>' + entryRows + '</ul>' : '<div class="empty">No entries this month.</div>'}
         </section>
       </div>
@@ -157,6 +174,7 @@ function render() {
           <div class="panel-head"><h2 id="month-title">Month summary</h2></div>
           <div class="stat"><span>Income logged</span><strong>${fmt(value.income)}</strong></div>
           <div class="stat"><span>Bonuses &amp; winnings</span><strong>${fmt(value.bonuses)}</strong></div>
+          ${value.adjusted ? '<div class="stat"><span>Balance adjustments</span><strong class="' + (value.adjusted > 0 ? 'amount-in' : 'amount-out') + '">' + (value.adjusted > 0 ? '+' : '−') + fmt(Math.abs(value.adjusted)) + '</strong></div>' : ''}
           <div class="stat"><span>Expenses logged</span><strong>${fmt(value.spent)}</strong></div>
           <div class="stat"><span>Moved to Austria</span><strong>${fmt(value.locked)}</strong></div>
           <div class="stat"><span>Moved to ${TRAVEL_FUND}</span><strong>${fmt(value.travelMoved)}</strong></div>
@@ -170,6 +188,7 @@ function openForm(action, id, moveCurrency) {
   const value = summarize(rows, month, opening ?? undefined)
   const move = action === 'move'
   const count = action === 'count'
+  const adjust = action === 'adjust'
   if (value.closed && !move && !count) return
   const expense = action === 'expense' || action === 'scan'
   const income = action === 'income'
@@ -179,7 +198,7 @@ function openForm(action, id, moveCurrency) {
   const goal = action === 'goal'
   const correction = [...value.entries, ...value.contributions].find(entry => entry.id === id)
   const title = action === 'scan' ? 'Scan receipt' : expense ? 'Add expense' : income ? 'Add income' : bonus ? 'Add bonus or winnings' : close ? 'Close ' + monthTitle(month)
-    : goal ? 'Monthly Austria goal' : move ? 'Move ' + moveCurrency : count ? 'Edit available balance' : 'Reverse entry'
+    : goal ? 'Monthly Austria goal' : move ? 'Move ' + moveCurrency : adjust ? 'Add or remove ' + moveCurrency : count ? 'Edit available balance' : 'Reverse entry'
   const defaultDate = month < today().slice(0, 7) ? monthEnd(month) : today()
   const lastAvailable = Math.max(0, Math.min(value.unspent, value.spendingAll))
   const moveAvailable = moveCurrency === 'EUR' ? value.spendingEur : value.spendingAll
@@ -227,21 +246,32 @@ function openForm(action, id, moveCurrency) {
     <label>To<select name="fund"><option value="austria">Austria</option><option value="travel">${TRAVEL_FUND}</option></select></label>`
 
   const saveLabel = close ? 'Close month' : correction ? 'Confirm reversal' : expense ? 'Save expense'
-    : goal ? 'Save goal' : move ? 'Move money' : count ? 'Save balance' : bonus ? 'Save bonus or winnings' : 'Save income'
+    : goal ? 'Save goal' : move ? 'Move money' : adjust ? 'Save adjustment' : count ? 'Save balance' : bonus ? 'Save bonus or winnings' : 'Save income'
   const countFields = `<p class="form-tip">Enter your spendable cash and bank totals after any moves to your funds.</p>
     <div class="form-row equal">
       <label>Available ALL<input name="spendingAll" type="number" min="0" max="1000000000" step="0.01" inputmode="decimal" value="${value.spendingAll}" required autofocus></label>
       <label>Available EUR<input name="spendingEur" type="number" min="0" max="1000000000" step="0.01" inputmode="decimal" value="${value.spendingEur}" required></label>
     </div>`
+  const adjustFields = `
+    <p class="form-tip">${fmt(moveAvailable, moveCurrency)} available now · <span id="adjust-preview"></span></p>
+    <fieldset class="direction-fieldset"><legend>Change</legend>
+      <div class="direction-grid">
+        <label class="chip-option add"><input type="radio" name="direction" value="add" checked><span>+ Add</span></label>
+        <label class="chip-option remove"><input type="radio" name="direction" value="remove"><span>− Remove</span></label>
+      </div>
+    </fieldset>
+    <label>Amount in ${moveCurrency}<input name="n" type="number" min="0.01" max="1000000000" step="0.01" inputmode="decimal" placeholder="0.00" required autofocus></label>
+    ${dateInput}
+    <p class="form-tip">Only this amount changes. It is listed under Expenses &amp; income.</p>`
   modal.innerHTML = `<form>
     <div class="modal-head"><h2 id="form-title">${title}</h2><button type="button" id="cancel" class="quiet" aria-label="Cancel">×</button></div>
     <div class="modal-body">
       ${entryType ? (action === 'scan' ? scanFields + transaction : transaction + scanFields) : close ? closeFields
-        : goal || move ? savingsFields : count ? countFields : correction?.type === 'Balance count'
+        : goal || move ? savingsFields : adjust ? adjustFields : count ? countFields : correction?.type === 'Balance count'
           ? '<p>Undo this balance update?</p>'
           : '<p>Reverse ' + esc(correction?.note || correction?.category || (correction?.type === 'Fund split' ? 'fund transfer' : correction?.type)) + ' · ' + fmt(correction?.n ?? 0, correction?.currency) + '?</p>'}
       ${goal || move || count ? '' : `<label>${close ? 'Note (optional)' : correction ? 'Reason (optional)' : 'Description (optional)'}
-        <input name="note" maxlength="160" placeholder="${expense ? 'e.g. Groceries' : ''}">
+        <input name="note" maxlength="160" placeholder="${expense ? 'e.g. Groceries' : adjust ? 'e.g. Cash found, ATM fee' : ''}">
       </label>`}
     </div>
     <div class="modal-foot">
@@ -290,6 +320,16 @@ function openForm(action, id, moveCurrency) {
         fields.n.focus()
       }
     }
+  }
+  if (adjust) {
+    const preview = form.querySelector('#adjust-preview')
+    const update = () => {
+      const sign = fields.direction.value === 'remove' ? -1 : 1
+      preview.textContent = 'after: ' + fmt(round(moveAvailable + sign * (Number(fields.n.value) || 0)), moveCurrency)
+    }
+    fields.n.oninput = update
+    for (const radio of fields.direction) radio.onchange = update
+    update()
   }
   if (expense) {
     const picker = form.querySelector('#receipt-file')
@@ -345,6 +385,7 @@ function openForm(action, id, moveCurrency) {
       : correction ? { type: 'Reverse', date: correction.date, ref: id, note }
       : goal ? { type: 'Austria goal', date: defaultDate, n: Number(fields.n.value), note }
       : count ? { type: 'Balance count', date: today(), spendingAll: Number(fields.spendingAll.value), spendingEur: Number(fields.spendingEur.value), note }
+      : adjust ? { type: 'Adjustment', date: fields.date.value, currency: moveCurrency, direction: fields.direction.value, n: amount, all: moveCurrency === 'EUR' ? round(amount * ILIRIA.buy) : amount, note }
       : move ? { type: 'Fund split', date: today(), currency: moveCurrency, split: { [fields.fund.value]: amount }, all: round(amount * ILIRIA.buy), note }
       : { type: entryType, date: fields.date.value, category: fields.category.value,
           n: amount, currency, all: Number(fields.all.value),
@@ -357,7 +398,7 @@ function openForm(action, id, moveCurrency) {
       month = entry.date.slice(0, 7)
       modal.close()
       render()
-      showToast(close ? 'Month closed.' : correction ? 'Entry reversed.' : move ? 'Money moved.' : count ? 'Balance updated.' : goal ? 'Goal saved.' : 'Entry saved.')
+      showToast(close ? 'Month closed.' : correction ? 'Entry reversed.' : move ? 'Money moved.' : adjust ? 'Balance adjusted.' : count ? 'Balance updated.' : goal ? 'Goal saved.' : 'Entry saved.')
     } catch (error) {
       form.querySelector('#form-error').textContent = error.message
       button.textContent = saveLabel

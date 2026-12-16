@@ -665,7 +665,19 @@ dialog label { display: grid; gap: 6px; font-size: .87rem; font-weight: 650 }
 }
 
 /* Manual fund allocations */
-.cash-box button { width: 100%; margin-top: 8px; padding: 8px; color: var(--green) }
+.cash-actions { display: grid; grid-template-columns: auto 1fr; gap: 6px; margin-top: 8px }
+.cash-box button { width: 100%; padding: 8px 6px; color: var(--green); font-size: .88rem; white-space: nowrap }
+.cash-actions button:first-child { min-width: 56px; font-size: 1rem }
+.amount-in { color: #23803d }
+.amount-out { color: var(--danger) }
+.amount-move { color: var(--muted) }
+.entry-icon.positive { color: #23803d }
+.entry-icon.negative { background: var(--danger-bg); color: var(--danger) }
+.direction-fieldset { border: 0; padding: 0; margin: 0 }
+.direction-fieldset legend { padding: 0; margin-bottom: 6px; font-size: .87rem; font-weight: 650 }
+.direction-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+.chip-option.add input:checked + span { background: #e3f3e6; border-color: #23803d; color: #1b6a32 }
+.chip-option.remove input:checked + span { background: var(--danger-bg); border-color: var(--danger); color: var(--danger) }
 .balance-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px }
 .balance-heading button { padding: 6px 10px; font-size: .84rem; color: var(--green) }
 .fund-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }

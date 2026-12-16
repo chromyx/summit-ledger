@@ -25,7 +25,7 @@ export function summarize(rows, month, opening = { all: 0, eur: 0 }) {
   const reversed = new Set(rows.filter(row => row.type === 'Reverse').map(row => row.ref))
   const months = {}
   const goals = {}
-  const blank = () => ({ income: 0, bonuses: 0, spent: 0, allowanceSpent: 0, entries: [], contributions: [], contributed: 0, travelMoved: 0, extra: 0, closed: false, closeNote: '' })
+  const blank = () => ({ income: 0, bonuses: 0, adjusted: 0, spent: 0, allowanceSpent: 0, entries: [], contributions: [], contributed: 0, travelMoved: 0, extra: 0, closed: false, closeNote: '' })
   let rate = 90.1
   let lockedAll = opening.all
   let lockedEur = opening.eur
@@ -39,10 +39,20 @@ export function summarize(rows, month, opening = { all: 0, eur: 0 }) {
     const key = row.date.slice(0, 7)
     const item = months[key] ??= blank()
     if (row.type === 'Balance count') {
+      const change = { ALL: 0, EUR: 0 }
       if (afterOpening) {
+        change.ALL = round(row.spendingAll - spending.ALL)
+        change.EUR = round(row.spendingEur - spending.EUR)
         spending.ALL = row.spendingAll
         spending.EUR = row.spendingEur
       }
+      item.entries.push({ ...row, id: index + 1, change })
+      return
+    }
+    if (row.type === 'Adjustment') {
+      const sign = row.direction === 'remove' ? -1 : 1
+      item.adjusted = round(item.adjusted + sign * row.all)
+      if (afterOpening) spending[row.currency] = round(spending[row.currency] + sign * row.n)
       item.entries.push({ ...row, id: index + 1 })
       return
     }
@@ -103,7 +113,7 @@ export function summarize(rows, month, opening = { all: 0, eur: 0 }) {
   const target = item.closedGoal ?? goals[goalMonth] ?? defaultGoal(month)
   const locked = round(item.contributed + item.extra)
   const planned = Math.max(0, EXPECTED_INCOME - locked - item.travelMoved)
-  const unspent = round(item.income + item.bonuses - locked - item.travelMoved - item.allowanceSpent)
+  const unspent = round(item.income + item.bonuses + item.adjusted - locked - item.travelMoved - item.allowanceSpent)
   return {
     ...item, target, locked, planned, unspent, lockedAll, lockedEur, spendingAll: spending.ALL, spendingEur: spending.EUR, travel,
     available: unspent,
@@ -152,6 +162,16 @@ export function validate(rows, entry, now = today(), opening = undefined) {
     assert(date === now, 'Use today for your current balance.')
     assert(validAmount(spendingAll, 0) && validAmount(spendingEur, 0), 'Enter valid ALL and EUR balances.')
     return { date, type, note, spendingAll, spendingEur }
+  }
+  if (type === 'Adjustment') {
+    const { currency, direction, n } = entry
+    assert(currency === 'ALL' || currency === 'EUR', 'Choose ALL or EUR.')
+    assert(direction === 'add' || direction === 'remove', 'Choose add or remove.')
+    assert(validAmount(n), 'Enter a valid amount with up to two decimal places.')
+    const all = currency === 'ALL' ? n : entry.all
+    assert(validAmount(all), 'Enter the equivalent amount in ALL.')
+    if (direction === 'remove') assert(n <= (currency === 'EUR' ? summary.spendingEur : summary.spendingAll), `This is more than your available ${currency}.`)
+    return { date, type, note, currency, direction, n, all }
   }
   if (type === 'Month close') {
     assert(month < now.slice(0, 7) && date === monthEnd(month), 'Close the month after it ends.')
