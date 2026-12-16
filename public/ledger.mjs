@@ -38,6 +38,14 @@ export function summarize(rows, month, opening = { all: 0, eur: 0 }) {
     if (row.type === 'Opening') rate = row.rate
     const key = row.date.slice(0, 7)
     const item = months[key] ??= blank()
+    if (row.type === 'Balance count') {
+      if (afterOpening) {
+        spending.ALL = row.spendingAll
+        spending.EUR = row.spendingEur
+      }
+      item.entries.push({ ...row, id: index + 1 })
+      return
+    }
     if (row.type === 'Austria goal') goals[key] = row.n
     if (row.type === 'Austria contribution' || (row.type === 'Auto lock' && key >= SAVINGS_START)) {
       item.contributed = round(item.contributed + row.n)
@@ -139,6 +147,12 @@ export function validate(rows, entry, now = today(), opening = undefined) {
   const month = date.slice(0, 7)
   const summary = summarize(rows, month, opening)
   assert(!summary.closed, 'This month is closed.')
+  if (type === 'Balance count') {
+    const { spendingAll, spendingEur } = entry
+    assert(date === now, 'Use today for your current balance.')
+    assert(validAmount(spendingAll, 0) && validAmount(spendingEur, 0), 'Enter valid ALL and EUR balances.')
+    return { date, type, note, spendingAll, spendingEur }
+  }
   if (type === 'Month close') {
     assert(month < now.slice(0, 7) && date === monthEnd(month), 'Close the month after it ends.')
     assert(validAmount(entry.extra, 0) && entry.extra <= Math.max(0, Math.min(summary.unspent, summary.spendingAll)), 'Use up to the amount left in spendable lek for extra Austria savings.')

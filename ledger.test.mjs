@@ -156,3 +156,20 @@ test('receipt parsing prioritizes total due and leaves ambiguous totals empty', 
   assert.deepEqual(parseReceipt('Total: 50.12\nTotal due: €1.205,50'), { n: 1205.5, currency: 'EUR', date: null })
   assert.equal(parseReceipt('TOTAL 100.00\nTOTAL 150.00').n, null)
 })
+
+test('an end-of-day count updates spendable balances and preserves transactions and funds', () => {
+  const opening = { all: 5_000, eur: 100, spendingAll: 0, spendingEur: 25 }
+  const rows = []
+  const add = entry => rows.push(validate(rows, entry, payday, opening))
+  add(make('Extra', 1_000, 'Bonus'))
+  add({ ...make('Fund split', 500), split: { austria: 500 } })
+  add({ date: payday, type: 'Balance count', note: '', spendingAll: 450, spendingEur: 30 })
+  add(make('Expense', 50, 'Food'))
+  const result = summarize(rows, '2027-01', opening)
+  assert.equal(result.spendingAll, 400)
+  assert.equal(result.spendingEur, 30)
+  assert.equal(result.lockedAll, 5_500)
+  assert.equal(result.bonuses, 1_000)
+  assert.equal(result.spent, 50)
+  assert.equal(result.entries.length, 4)
+})

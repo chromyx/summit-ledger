@@ -666,6 +666,8 @@ dialog label { display: grid; gap: 6px; font-size: .87rem; font-weight: 650 }
 
 /* Manual fund allocations */
 .cash-box button { width: 100%; margin-top: 8px; padding: 8px; color: var(--green) }
+.balance-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px }
+.balance-heading button { padding: 6px 10px; font-size: .84rem; color: var(--green) }
 .fund-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
 .fund-grid > * { display: grid; gap: 6px; padding: 12px; background: #edf2e9; color: inherit; border-radius: 11px; text-decoration: none }
 .fund-grid a:hover { background: #e1ecd9 }
