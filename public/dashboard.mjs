@@ -1,5 +1,6 @@
-import { CATEGORIES, INCOME_SOURCES, OPENING_MONTH, PAYCHECKS, monthEnd, summarize, today } from './ledger.mjs'
+import { AUSTRIA_GOAL_EUR, CATEGORIES, EXTRA_SOURCES, INCOME_SOURCES, OPENING_MONTH, PAYCHECKS, monthEnd, round, spendingByCategory, summarize, today } from './ledger.mjs'
 import { parseReceipt, scanReceipt } from './receipt.mjs'
+import { ILIRIA, exchangeSummary } from './exchange.mjs'
 
 const app = document.querySelector('#app')
 const modal = document.querySelector('#modal')
@@ -14,6 +15,7 @@ const icons = {
   plus: icon('<path d="M12 5v14M5 12h14"/>'),
   scan: icon('<path d="M8 4H5a1 1 0 0 0-1 1v3m12-4h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3m-8 0H5a1 1 0 0 1-1-1v-3M7 12h10"/>'),
   income: icon('<path d="M12 4v11m-4-4 4 4 4-4M5 16v4h14v-4"/>'),
+  bonus: icon('<path d="M12 2a10 10 0 0 0 10 10 10 10 0 0 0-10 10A10 10 0 0 0 2 12 10 10 0 0 0 12 2Z"/>'),
   lock: icon('<rect x="5.5" y="10" width="13" height="10" rx="2"/><path d="M8.5 10V7a3.5 3.5 0 0 1 7 0v3M12 14v2"/>')
 }
 let rows = []
@@ -41,16 +43,18 @@ async function request(entry) {
 
 function render() {
   const value = summarize(rows, month, opening ?? undefined)
+  const exchange = exchangeSummary(value)
+  const categories = spendingByCategory(value.entries)
   const currentMonth = today().slice(0, 7)
   const percent = Math.min(100, Math.round(100 * value.allowanceSpent / (value.planned || 1)))
   const readOnly = value.closed
   const entryRows = value.entries.map(entry => `
     <li class="entry">
-      <span class="entry-icon ${entry.type === 'Income' ? 'positive' : ''}" aria-hidden="true">${entry.type === 'Income' ? '↙' : '↗'}</span>
+      <span class="entry-icon ${entry.type === 'Extra' ? 'bonus' : entry.type === 'Income' ? 'positive' : ''}" aria-hidden="true">${entry.type === 'Extra' ? '✦' : entry.type === 'Income' ? '↙' : '↗'}</span>
       <div class="entry-label"><strong>${esc(entry.note || entry.category)}</strong>
         <small>${esc(entry.note ? entry.category + ' · ' : '')}${new Date(entry.date + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</small>
       </div>
-      <div class="entry-amount"><strong>${entry.type === 'Income' ? '+' : '−'}${fmt(entry.n, entry.currency)}</strong>
+      <div class="entry-amount"><strong>${entry.type === 'Expense' ? '−' : '+'}${fmt(entry.n, entry.currency)}</strong>
         ${entry.currency === 'EUR' ? '<small>' + fmt(entry.all) + '</small>' : ''}
       </div>
       ${readOnly ? '' : '<button class="correct quiet" data-act="correct" data-ref="' + entry.id + '" aria-label="Correct ' + esc(entry.note || entry.category) + '">···</button>'}
@@ -73,7 +77,7 @@ function render() {
     <div class="layout">
       <div class="main-column">
         <section class="allowance" aria-labelledby="allowance-title">
-          <h2 id="allowance-title">${value.available < 0 ? 'Spent ahead of income' : 'Available to spend'}</h2>
+          <h2 id="allowance-title">${value.available < 0 ? 'Spent ahead of income' : 'Left from monthly income'}</h2>
           <div class="hero-amount">${money.format(Math.abs(value.available))} <span>ALL</span></div>
           <div class="meter" aria-hidden="true"><span style="width:${percent}%"></span></div>
           <div class="meter-info"><span>${fmt(value.allowanceSpent)} spent</span>
@@ -84,10 +88,17 @@ function render() {
           <button class="primary" data-act="expense" ${readOnly ? 'disabled' : ''}>${icons.plus} Add expense</button>
           <button data-act="scan" ${readOnly ? 'disabled' : ''}>${icons.scan} Scan receipt</button>
           <button data-act="income" ${readOnly ? 'disabled' : ''}>${icons.income} Add income</button>
+          <button data-act="bonus" ${readOnly ? 'disabled' : ''}>${icons.bonus} Bonus / winnings</button>
         </div>
+        ${opening?.spendingAll !== undefined || opening?.spendingEur !== undefined ? `
+          <section class="paper" aria-labelledby="cash-balance-title">
+            <div class="panel-head"><h2 id="cash-balance-title">Spending balance</h2></div>
+            <div class="cash-balance"><strong>${fmt(value.spendingAll)}</strong><strong>${fmt(value.spendingEur, 'EUR')}</strong></div>
+            <p class="rate-note">${fmt(value.spendingEur, 'EUR')} ≈ ${fmt(exchange.spendingEurAll)} · Iliria 98 · ${ILIRIA.date}</p>
+          </section>` : ''}
         <section class="paper activity" aria-labelledby="activity-title">
           <div class="panel-head"><h2 id="activity-title">Activity</h2><span>${value.entries.length} ${value.entries.length === 1 ? 'entry' : 'entries'}</span></div>
-          ${entryRows ? '<ul>' + entryRows + '</ul>' : '<div class="empty">No income or expenses logged this month.</div>'}
+          ${entryRows ? '<ul>' + entryRows + '</ul>' : '<div class="empty">No entries this month.</div>'}
         </section>
       </div>
       <aside>
@@ -95,17 +106,29 @@ function render() {
           <div class="panel-head"><h2 id="austria-title">Austria savings</h2><span class="lock-icon">${icons.lock}</span></div>
           <div class="balances"><strong>${fmt(value.lockedAll)}</strong><strong>${fmt(value.lockedEur, 'EUR')}</strong></div>
           ${opening ? '' : '<p class="form-tip">Starting balance awaits setup.</p>'}
+          <div class="goal-progress">
+            <div><strong>${fmt(exchange.savedEur, 'EUR')}</strong><span>of ${fmt(AUSTRIA_GOAL_EUR, 'EUR')}</span></div>
+            <progress aria-label="Austria savings goal" max="${AUSTRIA_GOAL_EUR}" value="${Math.min(exchange.savedEur, AUSTRIA_GOAL_EUR)}"></progress>
+            <small>${exchange.remainingEur ? fmt(exchange.remainingEur, 'EUR') + ' to go' : 'Goal reached'}</small>
+          </div>
           <div class="stat"><span>Contributed this month</span><strong>${fmt(value.locked)}</strong></div>
           <div class="stat"><span>Monthly goal</span><strong>${value.target ? fmt(value.target) : 'None set'}</strong></div>
           ${readOnly ? '' : '<div class="savings-actions"><button data-act="goal">Edit goal</button><button data-act="contribute">Log contribution</button></div>'}
           ${savingsRows ? '<details class="savings-history"><summary>Contributions</summary>' + savingsRows + '</details>' : ''}
+          <p class="rate-note"><a href="${ILIRIA.url}" target="_blank" rel="noopener noreferrer">Iliria 98</a> · ${ILIRIA.date} · ${fmt(ILIRIA.sell)} per EUR</p>
         </section>
         <section class="paper month-summary" aria-labelledby="month-title">
           <div class="panel-head"><h2 id="month-title">Month summary</h2></div>
           <div class="stat"><span>Income logged</span><strong>${fmt(value.income)}</strong></div>
+          <div class="stat"><span>Bonuses &amp; winnings</span><strong>${fmt(value.bonuses)}</strong></div>
           <div class="stat"><span>Expenses logged</span><strong>${fmt(value.spent)}</strong></div>
           ${value.extra ? '<div class="stat"><span>Extra to Austria</span><strong>' + fmt(value.extra) + '</strong></div>' : ''}
           <div class="month-status">${closeStatus}</div>
+        </section>
+        <section class="paper" aria-labelledby="category-title">
+          <div class="panel-head"><h2 id="category-title">Spending by category</h2></div>
+          ${categories.length ? categories.map(([category, total]) => '<div class="stat"><span>' + esc(category) + '</span><strong>' + fmt(total) + '</strong></div>').join('')
+            : '<p class="form-tip">No expenses logged this month.</p>'}
         </section>
       </aside>
     </div>`
@@ -116,11 +139,13 @@ function openForm(action, id) {
   if (value.closed) return
   const expense = action === 'expense' || action === 'scan'
   const income = action === 'income'
+  const bonus = action === 'bonus'
+  const entryType = expense ? 'Expense' : income ? 'Income' : bonus ? 'Extra' : null
   const close = action === 'close'
   const goal = action === 'goal'
   const contribute = action === 'contribute'
   const correction = [...value.entries, ...value.contributions].find(entry => entry.id === id)
-  const title = expense ? 'Add expense' : income ? 'Add income' : close ? 'Close ' + monthTitle(month)
+  const title = expense ? 'Add expense' : income ? 'Add income' : bonus ? 'Add bonus or winnings' : close ? 'Close ' + monthTitle(month)
     : goal ? 'Monthly Austria goal' : contribute ? 'Log Austria contribution' : 'Reverse entry'
   const defaultDate = month < today().slice(0, 7) ? monthEnd(month) : today()
   const lastAvailable = Math.max(0, value.unspent)
@@ -139,12 +164,16 @@ function openForm(action, id) {
       <label>Currency<select name="currency"><option>ALL</option><option>EUR</option></select></label>
     </div>
     <label id="equivalent" hidden>Equivalent in ALL<input name="all" type="number" inputmode="decimal" min="0.01" max="1000000000" step="0.01" disabled></label>
+    ${expense && opening?.spendingEur !== undefined ? `<label class="check-row" id="euro-funding" hidden>
+      <input name="fromSpendingEur" type="checkbox" ${value.spendingEur > 0 ? 'checked' : ''}> Paid from spendable euros (${fmt(value.spendingEur, 'EUR')} left)
+    </label>` : ''}
     <div class="form-row equal">
-      <label>${income ? 'Source' : 'Category'}<select name="category">${options(income ? INCOME_SOURCES : CATEGORIES)}</select></label>
+      <label>${expense ? 'Category' : 'Source'}<select name="category">${options(expense ? CATEGORIES : bonus ? EXTRA_SOURCES : INCOME_SOURCES)}</select></label>
       <label>Date<input name="date" type="date" min="${OPENING_MONTH}-01" max="${today()}" value="${defaultDate}" required></label>
     </div>`
   const closeFields = `
     <div class="stat"><span>Income</span><strong>${fmt(value.income)}</strong></div>
+    <div class="stat"><span>Bonuses &amp; winnings</span><strong>${fmt(value.bonuses)}</strong></div>
     <div class="stat"><span>Expenses</span><strong>${fmt(value.spent)}</strong></div>
     <div class="stat"><span>Austria this month</span><strong>${fmt(value.locked)}</strong></div>
     <div class="stat"><span>${value.available < 0 ? 'Overspent' : 'Left to decide'}</span><strong>${fmt(Math.abs(value.available))}</strong></div>
@@ -158,13 +187,13 @@ function openForm(action, id) {
 
   modal.innerHTML = `<form>
     <div class="panel-head"><h2 id="form-title">${title}</h2><button type="button" id="cancel" class="quiet" aria-label="Cancel">×</button></div>
-    ${expense || income ? scanFields + transaction : close ? closeFields : goal || contribute ? savingsFields : '<p>Reverse ' + esc(correction?.note || correction?.category || 'Austria contribution') + ' · ' + fmt(correction?.n ?? 0, correction?.currency) + '?</p>'}
+    ${entryType ? scanFields + transaction : close ? closeFields : goal || contribute ? savingsFields : '<p>Reverse ' + esc(correction?.note || correction?.category || 'Austria contribution') + ' · ' + fmt(correction?.n ?? 0, correction?.currency) + '?</p>'}
     ${goal ? '' : `<label>${close || contribute ? 'Note (optional)' : correction ? 'Reason (optional)' : 'Description (optional)'}
       <input name="note" maxlength="160" placeholder="${close ? 'e.g. Keeping the rest for travel' : expense ? 'e.g. Groceries' : ''}">
     </label>`}
     <p id="form-error" role="alert"></p>
     <button class="primary save" type="submit">${close ? 'Close month' : correction ? 'Confirm reversal' : expense ? 'Save expense'
-      : goal ? 'Save goal' : contribute ? 'Save contribution' : 'Save income'}</button>
+      : goal ? 'Save goal' : contribute ? 'Save contribution' : bonus ? 'Save bonus or winnings' : 'Save income'}</button>
   </form>`
 
   const form = modal.querySelector('form')
@@ -179,9 +208,21 @@ function openForm(action, id) {
     form.querySelector('#equivalent').hidden = !foreign
     fields.all.disabled = !foreign
     fields.all.required = foreign
+    if (fields.fromSpendingEur) {
+      form.querySelector('#euro-funding').hidden = !foreign
+      fields.fromSpendingEur.disabled = !foreign
+    }
+    suggestEquivalent()
   }
-  if (income || expense) {
+  function suggestEquivalent() {
+    if (!fields.all.disabled && fields.n.value && !fields.all.dataset.edited) {
+      fields.all.value = round(Number(fields.n.value) * ILIRIA.buy)
+    }
+  }
+  if (entryType) {
     fields.currency.onchange = selectCurrency
+    fields.n.oninput = suggestEquivalent
+    fields.all.oninput = () => { fields.all.dataset.edited = fields.all.value ? 'true' : '' }
     if (expense) fields.category.value = 'Other'
     for (const preset of form.querySelectorAll('[data-pay]')) {
       preset.onclick = () => {
@@ -221,6 +262,7 @@ function openForm(action, id) {
           fields.n.value = found.n
           fields.currency.value = found.currency
           fields.all.value = ''
+          fields.all.dataset.edited = ''
           selectCurrency()
         }
         if (found.date >= OPENING_MONTH + '-01' && found.date <= today()) fields.date.value = found.date
@@ -239,8 +281,9 @@ function openForm(action, id) {
     const entry = close ? { type: 'Month close', date: monthEnd(month), extra: Number(fields.extra?.value || 0), note }
       : correction ? { type: 'Reverse', date: correction.date, ref: id, note }
       : goal || contribute ? { type: goal ? 'Austria goal' : 'Austria contribution', date: goal ? defaultDate : fields.date.value, n: Number(fields.n.value), note }
-      : { type: income ? 'Income' : 'Expense', date: fields.date.value, category: fields.category.value,
-          n: Number(fields.n.value), currency: fields.currency.value, all: Number(fields.all.value), note }
+      : { type: entryType, date: fields.date.value, category: fields.category.value,
+          n: Number(fields.n.value), currency: fields.currency.value, all: Number(fields.all.value),
+          fromSpendingEur: fields.currency.value === 'EUR' && fields.fromSpendingEur?.checked === true, note }
     saving = button.disabled = true
     form.querySelector('#form-error').textContent = ''
     try {

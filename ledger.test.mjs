@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { summarize, validate } from './public/ledger.mjs'
+import { spendingByCategory, summarize, validate } from './public/ledger.mjs'
 import { parseReceipt } from './public/receipt.mjs'
+import { exchangeSummary } from './public/exchange.mjs'
 
 const opening = { all: 125_000, eur: 700 }
 const summary = (rows, month) => summarize(rows, month, opening)
@@ -59,6 +60,49 @@ test('goals carry forward and correcting an open contribution updates the saving
   const feb = '2027-02-01'
   rows.push(validate(rows, make('Austria goal', 0, undefined, feb), feb))
   assert.equal(summary(rows, '2027-03').target, 0)
+})
+
+test('bonuses increase available spending without changing income or the Austria reserve', () => {
+  const rows = [
+    make('Income', 40_000, 'FREDI'),
+    { date: payday, type: 'Extra', account: 'Cash · ALL', category: 'Family', n: 500 }
+  ]
+  rows.push(validate(rows, { ...make('Extra', 10, 'Winnings'), currency: 'EUR', all: 890 }, payday))
+  assert.throws(() => validate(rows, make('Income', 100, 'Winnings'), payday), /category/)
+  const result = summary(rows, '2027-01')
+  assert.equal(result.income, 40_000)
+  assert.equal(result.bonuses, 1_390)
+  assert.equal(result.reserved, 40_000)
+  assert.equal(result.available, 1_390)
+  assert.equal(result.entries[0].type, 'Extra')
+})
+
+test('spendable euros have their own balance and a dated rate separate from Austria', () => {
+  const balances = { all: 89_700, eur: 1_000, spendingAll: 30_000, spendingEur: 700 }
+  const expense = { ...make('Expense', 50, 'Food'), currency: 'EUR', all: 4_450, fromSpendingEur: true }
+  const rows = [validate([], expense, payday, balances)]
+  const result = summarize(rows, '2027-01', balances)
+  assert.equal(result.spent, 4_450)
+  assert.equal(result.available, -4_450)
+  assert.equal(result.spendingAll, 30_000)
+  assert.equal(result.spendingEur, 650)
+  assert.deepEqual(exchangeSummary(result), { savedEur: 2_000, remainingEur: 18_000, spendingEurAll: 57_850 })
+  assert.throws(() => validate(rows, { ...expense, n: 651 }, payday, balances), /more than you have/)
+  rows.push(validate(rows, { type: 'Reverse', date: payday, note: '', ref: 1 }, payday, balances))
+  assert.equal(summarize(rows, '2027-02', balances).spendingEur, 700)
+})
+
+test('a current cash snapshot keeps old spending in categories without deducting it twice', () => {
+  const opening = { all: 50_000, eur: 100, spendingAll: 5_000, spendingEur: 200, balanceAfter: 2 }
+  const rows = [make('Expense', 1_500, 'Food'), make('Austria contribution', 5_000)]
+  rows.push(validate(rows, make('Expense', 500, 'Food'), payday, opening))
+  rows.push(validate(rows, make('Expense', 300, 'Travel'), payday, opening))
+  rows.push(validate(rows, make('Extra', 100, 'Winnings'), payday, opening))
+  const result = summarize(rows, '2027-01', opening)
+  assert.equal(result.spendingAll, 4_300)
+  assert.equal(result.spendingEur, 200)
+  assert.equal(result.lockedAll, 50_000)
+  assert.deepEqual(spendingByCategory(result.entries), [['Food', 2_000], ['Travel', 300]])
 })
 
 test('past entries can be read without re-adding legacy bank and savings balances', () => {

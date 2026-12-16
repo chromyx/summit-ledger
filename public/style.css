@@ -46,7 +46,7 @@ header { display: flex; min-height: 76px; align-items: center; justify-content: 
 .meter span { display: block; background: var(--accent); height: 100%; border-radius: inherit }
 .meter-info { display: flex; justify-content: space-between; gap: 8px; font-size: .86rem; margin-top: 8px }
 .allowance p { color: #ceddce; font-size: .82rem; margin-top: 18px }
-.actions { display: grid; grid-template-columns: 1.12fr 1fr 1fr; gap: 8px }
+.actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px }
 .actions button { padding: 10px 7px; min-height: 53px; white-space: nowrap; font-size: .92rem }
 .paper { background: #fff; border: 1px solid var(--border) }
 .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px }
@@ -55,6 +55,7 @@ header { display: flex; min-height: 76px; align-items: center; justify-content: 
 .entry { display: flex; align-items: center; gap: 11px; min-height: 63px; border-top: 1px solid #edf0eb }
 .entry-icon, .lock-icon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 10px; background: #eff0ea; color: var(--green); font-weight: 750 }
 .entry-icon.positive, .lock-icon { background: #e6f2dc }
+.entry-icon.bonus { background: #f7edd5; color: #6e4d18 }
 .entry-label { flex: 1; min-width: 0; overflow-wrap: anywhere }
 .entry small { display: block; margin-top: 3px }
 .entry-amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums }
@@ -62,6 +63,16 @@ header { display: flex; min-height: 76px; align-items: center; justify-content: 
 .empty { color: var(--muted); padding: 19px 0 12px; border-top: 1px solid #edf0eb }
 .balances { display: grid; gap: 5px; margin: 6px 0 17px; font-size: 1.35rem; letter-spacing: -.04em; font-variant-numeric: tabular-nums }
 .balances strong:first-child { font-size: 1.65rem }
+.goal-progress { padding: 12px 0 14px; border-top: 1px solid #edf0eb }
+.goal-progress > div, .cash-balance { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px }
+.goal-progress span, .rate-note { color: var(--muted); font-size: .8rem }
+.goal-progress progress { display: block; width: 100%; height: 8px; border: 0; border-radius: 10px; overflow: hidden; margin: 8px 0 4px; background: #e6ece1; accent-color: var(--green) }
+.goal-progress progress::-webkit-progress-bar { background: #e6ece1 }
+.goal-progress progress::-webkit-progress-value { background: var(--green) }
+.goal-progress progress::-moz-progress-bar { background: var(--green) }
+.rate-note { margin-top: 10px }
+.rate-note a { color: inherit }
+.cash-balance strong { font-size: 1.45rem }
 .savings-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px }
 .savings-actions button { flex: 1 1 auto; padding-inline: 9px; font-size: .82rem }
 .savings-history { border-top: 1px solid #edf0eb; margin-top: 12px; padding-top: 12px; font-size: .85rem }
@@ -81,6 +92,8 @@ dialog form { display: grid; gap: 13px }
 dialog .panel-head { margin: 0 }
 dialog .panel-head button { font-size: 1.4rem; min-width: 44px; padding: 0 }
 dialog label { display: grid; gap: 5px; font-size: .87rem; font-weight: 650 }
+.check-row { grid-template-columns: auto 1fr; align-items: center }
+.check-row input { width: 20px; min-height: 24px; margin-block: 2px }
 dialog .stat { padding: 8px 0 0 }
 .form-row { display: grid; grid-template-columns: 2fr 1fr; gap: 10px }
 .form-row.equal { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) }
@@ -100,6 +113,10 @@ dialog .stat { padding: 8px 0 0 }
   .page-title { margin-top: 25px; margin-bottom: 18px }
   .layout { grid-template-columns: 1fr; gap: 14px }
   .allowance, .paper { padding: 17px }
+}
+
+@media (max-width: 1050px) {
+  .actions { grid-template-columns: repeat(2, minmax(0, 1fr)) }
 }
 
 @media (max-width: 390px) {

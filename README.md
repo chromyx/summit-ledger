@@ -3,8 +3,10 @@
 Run `npm ci`, then `npm start`. Set `SUMMIT_OPENING={"all":0,"eur":0}` in the ignored `.env.opening` file with your own opening balances. Open [the local preview](http://127.0.0.1:4193). Run `npm test` to verify the ledger and receipt parser.
 
 - Log the 50,000 ALL Eda Dental and 40,000 ALL FREDI paychecks when received. The presets fill the form and wait for Save.
+- Use Bonus / winnings for one-off money such as prizes, bonuses and gifts. These entries have their own monthly total and increase the amount available to spend.
 - Log expenses manually or scan a receipt photo. Review the suggested total and date before saving. Scanning uses local browser assets for Albanian and English. Only the confirmed entry goes to the ledger. EUR entries use the ALL equivalent you enter.
 - Austria starts with your privately configured balance. The default goal is 50,000 ALL from January 2027. Edit the goal to change the amount the allowance reserves. Log contributions after you send them to Austria to increase the savings total.
+- The €20,000 progress bar values ALL savings at Iliria 98’s dated EUR sell quote. The equivalent of spendable euros uses the EUR buy quote. Set `spendingAll` and `spendingEur` in `SUMMIT_OPENING` for the current unreserved balances. Set `balanceAfter` to the number of entries already included in those balances. Expenses remain in monthly history and the category breakdown.
 - After the month ends, review the balance and record any extra amount you sent to Austria. Add a note if you plan to spend the rest on travel. Closing freezes the month. Each month starts with its own allowance.
 
 The local preview has its own `local.sqlite`. It can read the current tracker format if pointed at a **copy** of an existing database using `SUMMIT_SIMPLE_DB`. Prior income and expenses still appear. Old bank balances and savings allocations are excluded from the new starting balance.

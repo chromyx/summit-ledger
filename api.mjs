@@ -10,7 +10,11 @@ export function parseOpening(raw) {
   }
   const valid = amount => Number.isFinite(amount) && amount >= 0 && amount <= 1e9 && Math.round(amount * 100) / 100 === amount
   if (!valid(opening?.all) || !valid(opening?.eur)) return null
-  return { all: opening.all, eur: opening.eur }
+  const balances = { all: opening.all, eur: opening.eur }
+  if (valid(opening.spendingEur)) balances.spendingEur = opening.spendingEur
+  if (valid(opening.spendingAll)) balances.spendingAll = opening.spendingAll
+  if (Number.isSafeInteger(opening.balanceAfter) && opening.balanceAfter >= 0) balances.balanceAfter = opening.balanceAfter
+  return balances
 }
 
 export async function api(req, store, opening = null) {
@@ -22,7 +26,7 @@ export async function api(req, store, opening = null) {
   try {
     const { version, entry } = await req.json()
     if (version !== rows.length) return reply('The ledger changed. Review the updated month and try again.', 409)
-    saved = { ...validate(rows, entry), recorded: new Date().toISOString() }
+    saved = { ...validate(rows, entry, undefined, opening ?? undefined), recorded: new Date().toISOString() }
   } catch (error) {
     return reply(error.message, 400)
   }
